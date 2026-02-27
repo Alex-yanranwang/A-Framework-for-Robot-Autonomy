@@ -30,6 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-ddynamic-reconfigure \
     ros-noetic-mavros \
     ros-noetic-roslint \
+    ros-noetic-rosbridge-suite \
     && rm -rf /var/lib/apt/lists/*
 
 # ── Optional: Intel RealSense SDK (set --build-arg REALSENSE=ON to enable) ──

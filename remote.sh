@@ -22,7 +22,7 @@ case "$1" in
 
   up)
     echo "Starting container in background on $REMOTE_HOST..."
-    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER -v \$(pwd)/src:/catkin_ws/src $IMAGE_NAME tail -f /dev/null"
+    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER -p 9090:9090 -v \$(pwd)/src:/catkin_ws/src $IMAGE_NAME tail -f /dev/null"
     echo "Container running. Use: $0 exec <cmd>"
     ;;
 
@@ -55,19 +55,30 @@ case "$1" in
     ssh "$REMOTE" "cd ~/$REMOTE_DIR && $*"
     ;;
 
+  foxglove)
+    echo "Starting rosbridge websocket + SSH tunnel..."
+    ssh "$REMOTE" "docker exec -d $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash && roslaunch rosbridge_server rosbridge_websocket_launch.launch'" 2>/dev/null
+    sleep 2
+    echo "Tunnelling port 9090 to localhost..."
+    echo "Open Foxglove Studio and connect to: ws://localhost:9090"
+    echo "Press Ctrl+C to stop the tunnel"
+    ssh -N -L 9090:localhost:9090 "$REMOTE"
+    ;;
+
   shell)
     echo "Opening SSH shell on $REMOTE_HOST..."
     ssh "$REMOTE"
     ;;
 
   *)
-    echo "Usage: $0 {build|up|down|exec|ssh|shell}"
+    echo "Usage: $0 {build|up|down|exec|foxglove|ssh|shell}"
     echo ""
     echo "Commands:"
     echo "  build          - Build the Docker image on the remote server"
     echo "  up             - Start the container in the background"
     echo "  down           - Stop and remove the container"
     echo "  exec <cmd>     - Run a command inside the running container"
+    echo "  foxglove       - Start rosbridge + SSH tunnel for Foxglove Studio"
     echo "  ssh <cmd>      - Run a command on the server (in the repo dir)"
     echo "  shell          - SSH into the remote server"
     echo ""
@@ -77,6 +88,7 @@ case "$1" in
     echo "  $0 exec catkin_make"
     echo "  $0 exec roslaunch ego_planner single_run_in_sim.launch"
     echo "  $0 exec bash    # interactive shell inside container"
+    echo "  $0 foxglove     # then open Foxglove Studio"
     echo "  $0 down"
     echo "  $0 ssh git pull"
     echo "  $0 ssh git status"

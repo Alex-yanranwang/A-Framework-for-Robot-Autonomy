@@ -3,31 +3,21 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
-# ── Core build tools ────────────────────────────────────────────────────────
+# ── Core tools + ROS Noetic repo ────────────────────────────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git curl ca-certificates gnupg \
+    git curl ca-certificates gnupg sudo \
     build-essential cmake pkg-config \
     python3 python3-pip \
-    sudo \
+    && sh -c 'echo "deb http://packages.ros.org/ros/ubuntu focal main" > /etc/apt/sources.list.d/ros-latest.list' \
+    && curl -s https://raw.githubusercontent.com/ros/rosdistro/master/ros.asc | apt-key add - \
     && rm -rf /var/lib/apt/lists/*
 
-# ── ROS Noetic repo ─────────────────────────────────────────────────────────
-RUN sh -c 'echo "deb http://packages.ros.org/ros/ubuntu focal main" > /etc/apt/sources.list.d/ros-latest.list' \
-    && curl -s https://raw.githubusercontent.com/ros/rosdistro/master/ros.asc | apt-key add -
-
-# ── C++ libs for A-Framework ────────────────────────────────────────────────
+# ── C++ libs + Ceres + ROS Noetic packages ──────────────────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libopenblas-dev libeigen3-dev libarmadillo-dev \
     libgflags-dev libgoogle-glog-dev libgtest-dev \
     liblapack-dev libsuitesparse-dev libcxsparse3 \
-    && rm -rf /var/lib/apt/lists/*
-
-# ── Ceres Solver (required by VINS-Fusion) ──────────────────────────────────
-RUN apt-get update && apt-get install -y --no-install-recommends libceres-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-# ── ROS Noetic packages ─────────────────────────────────────────────────────
-RUN apt-get update && apt-get install -y --no-install-recommends \
+    libceres-dev \
     ros-noetic-ros-base \
     ros-noetic-catkin \
     ros-noetic-message-generation ros-noetic-message-runtime \
@@ -41,7 +31,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-mavros \
     ros-noetic-roslint \
     && rm -rf /var/lib/apt/lists/*
-
 
 # ── Non-root user ───────────────────────────────────────────────────────────
 RUN useradd -m -s /bin/bash -G sudo dev \

@@ -1,34 +1,32 @@
 FROM ubuntu:20.04
 ENV DEBIAN_FRONTEND=noninteractive
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
 
-RUN apt-get update && apt-get install -y locales && \
-    locale-gen en_US.UTF-8
+# ── Core build tools ────────────────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git curl ca-certificates gnupg \
+    build-essential cmake pkg-config \
+    python3 python3-pip \
+    sudo \
+    && rm -rf /var/lib/apt/lists/*
 
-ENV LANG=en_US.UTF-8
-ENV LC_ALL=en_US.UTF-8
-
-# ── ROS Noetic repo ───────────────────────────────────────────────────────
-USER root
+# ── ROS Noetic repo ─────────────────────────────────────────────────────────
 RUN sh -c 'echo "deb http://packages.ros.org/ros/ubuntu focal main" > /etc/apt/sources.list.d/ros-latest.list' \
     && curl -s https://raw.githubusercontent.com/ros/rosdistro/master/ros.asc | apt-key add -
 
-# ── C++ libs for A-Framework ──────────────────────────────────────────────
-RUN apt-get update && apt-get install -y \
+# ── C++ libs for A-Framework ────────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
     libopenblas-dev libeigen3-dev libarmadillo-dev \
     libgflags-dev libgoogle-glog-dev libgtest-dev \
     liblapack-dev libsuitesparse-dev libcxsparse3 \
-    # VNC for browser-based RViz
-    xvfb x11vnc novnc websockify fluxbox \
-    # C++ navigation
-    clangd-12 \
-    && ln -sf /usr/bin/clangd-12 /usr/bin/clangd \
     && rm -rf /var/lib/apt/lists/*
 
-# ── Ceres Solver (required by VINS-Fusion) ────────────────────────────────
+# ── Ceres Solver (required by VINS-Fusion) ──────────────────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends libceres-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# ── ROS Noetic packages ──────────────────────────────────────────────────
+# ── ROS Noetic packages ─────────────────────────────────────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-ros-base \
     ros-noetic-catkin \
@@ -44,27 +42,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-roslint \
     && rm -rf /var/lib/apt/lists/*
 
-# ── Python deps (CPU-only PyTorch) ────────────────────────────────────────
+# ── Python deps (CPU-only PyTorch) ──────────────────────────────────────────
 COPY src/consdred_smpc_ros/requirements.txt /tmp/
 RUN pip3 install --no-cache-dir 'typing-extensions<4.13' \
     && pip3 install --no-cache-dir torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu \
     && grep -v '^torch' /tmp/requirements.txt | pip3 install --no-cache-dir -r /dev/stdin
 
-# ── Catkin workspace ──────────────────────────────────────────────────────
-RUN mkdir -p /catkin_ws/src && chown -R ryan:ryan /catkin_ws \
-    && mkdir -p /home/ryan/.local/share/nvim && chown -R ryan:ryan /home/ryan/.local/share/nvim
+# ── Non-root user ───────────────────────────────────────────────────────────
+RUN useradd -m -s /bin/bash -G sudo dev \
+    && echo "dev ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
 
-USER ryan
+# ── Catkin workspace ────────────────────────────────────────────────────────
+RUN mkdir -p /catkin_ws/src && chown -R dev:dev /catkin_ws
 
-# ROS env in zsh
-RUN echo "source /opt/ros/noetic/setup.zsh" >> ~/.zshrc \
-    && echo '[ -f /catkin_ws/devel/setup.zsh ] && source /catkin_ws/devel/setup.zsh' >> ~/.zshrc
-
-# ── Entrypoint ────────────────────────────────────────────────────────────
-COPY --chown=ryan:ryan entrypoint.sh /entrypoint.sh
-USER root
+# ── Entrypoint ──────────────────────────────────────────────────────────────
+COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-USER ryan
+
+USER dev
+WORKDIR /catkin_ws
 
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["/bin/zsh"]
+CMD ["/bin/bash"]

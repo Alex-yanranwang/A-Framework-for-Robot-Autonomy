@@ -22,7 +22,7 @@ case "$1" in
 
   up)
     echo "Starting container in background on $REMOTE_HOST..."
-    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER -p 9090:9090 -v \$(pwd)/src:/catkin_ws/src $IMAGE_NAME tail -f /dev/null"
+    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER --network=host -v \$(pwd)/src:/catkin_ws/src -v \$(pwd)/scripts:/scripts:ro $IMAGE_NAME tail -f /dev/null"
     echo "Container running. Use: $0 exec <cmd>"
     ;;
 
@@ -87,13 +87,26 @@ case "$1" in
     ssh -N -L 9090:localhost:9090 "$REMOTE"
     ;;
 
+  vnc)
+    echo "Starting VNC + RViz on server..."
+    ssh "$REMOTE" "docker exec $CONTAINER bash /catkin_ws/src/scripts/start_vnc.sh" 2>/dev/null || \
+    ssh "$REMOTE" "docker exec $CONTAINER bash /scripts/start_vnc.sh" 2>/dev/null
+    # Launch RViz inside VNC if sim is running
+    ssh "$REMOTE" "docker exec -d -e DISPLAY=:99 $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && rviz -d /catkin_ws/src/planner/plan_manage/launch/sim.rviz'" 2>/dev/null
+    sleep 1
+    echo "Tunnelling VNC to localhost:6080..."
+    echo "Open http://localhost:6080/vnc.html in your browser"
+    echo "Press Ctrl+C to stop"
+    ssh -N -L 6080:localhost:6080 "$REMOTE"
+    ;;
+
   shell)
     echo "Opening SSH shell on $REMOTE_HOST..."
     ssh "$REMOTE"
     ;;
 
   *)
-    echo "Usage: $0 {build|up|down|sync|sim|exec|goal|foxglove|ssh|shell}"
+    echo "Usage: $0 {build|up|down|sync|sim|exec|goal|foxglove|rviz|ssh|shell}"
     echo ""
     echo "Commands:"
     echo "  build          - Build the Docker image on the remote server"
@@ -104,6 +117,7 @@ case "$1" in
     echo "  exec <cmd>     - Run a command inside the running container"
     echo "  goal [x y z]   - Send a goal point to the drone (default: 10 5 1)"
     echo "  foxglove       - Start rosbridge + SSH tunnel for Foxglove Studio"
+    echo "  vnc            - Start RViz via VNC (open localhost:6080/vnc.html)"
     echo "  ssh <cmd>      - Run a command on the server (in the repo dir)"
     echo "  shell          - SSH into the remote server"
     echo ""

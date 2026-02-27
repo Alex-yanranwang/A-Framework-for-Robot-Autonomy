@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-mavros \
     ros-noetic-roslint \
     ros-noetic-rosbridge-suite \
+    xvfb x11vnc novnc websockify fluxbox \
     && rm -rf /var/lib/apt/lists/*
 
 # ── Optional: Intel RealSense SDK (set --build-arg REALSENSE=ON to enable) ──

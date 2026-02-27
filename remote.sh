@@ -39,9 +39,9 @@ case "$1" in
       exit 1
     fi
     if [ -t 0 ]; then
-      ssh -t "$REMOTE" "docker exec -it $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && $*'"
+      ssh -t "$REMOTE" "docker exec -it $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash &&$*'"
     else
-      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && $*'"
+      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash &&$*'"
     fi
     ;;
 

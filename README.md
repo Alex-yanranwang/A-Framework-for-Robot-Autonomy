@@ -34,23 +34,26 @@ cp remote.conf.example remote.conf
 #   IMAGE_NAME=a-framework
 ```
 
-**Build and run:**
+**From scratch (3 terminals):**
+
+Terminal 1 — build and launch:
 ```bash
-./remote.sh build                        # build Docker image on server
-./remote.sh up                           # start container in background
-./remote.sh exec catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release
-./remote.sh exec catkin_make -DCMAKE_BUILD_TYPE=Release
+./remote.sh build
+./remote.sh up
+./remote.sh exec "catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release"
+./remote.sh exec "catkin_make -DCMAKE_BUILD_TYPE=Release"
+./remote.sh exec "roslaunch ego_planner single_run_in_sim.launch rviz:=false"
 ```
 
-**Launch the simulator:**
-```bash
-./remote.sh exec roslaunch ego_planner single_run_in_sim.launch rviz:=false
-```
-
-**Visualize with Foxglove (in a separate terminal):**
+Terminal 2 — visualization:
 ```bash
 ./remote.sh foxglove
 # Open Foxglove Studio → Open connection → ws://localhost:9090
+```
+
+Terminal 3 — send a goal:
+```bash
+./remote.sh exec "rostopic pub /move_base_simple/goal geometry_msgs/PoseStamped '{header: {frame_id: \"world\"}, pose: {position: {x: 10, y: 5, z: 1}, orientation: {w: 1}}}' --once"
 ```
 
 In Foxglove, add a 3D panel and enable these topics:
@@ -59,10 +62,10 @@ In Foxglove, add a 3D panel and enable these topics:
 - `/drone_0_odom_visualization/path` — flight path
 - `/drone_0_planning/data_display` — planned trajectory
 
-**Send the drone a goal:**
+**Subsequent runs** (container already built):
 ```bash
-./remote.sh exec rostopic pub /move_base_simple/goal geometry_msgs/PoseStamped \
-  "'{header: {frame_id: \"world\"}, pose: {position: {x: 10, y: 5, z: 1}, orientation: {w: 1}}}'" --once
+./remote.sh up
+./remote.sh exec "roslaunch ego_planner single_run_in_sim.launch rviz:=false"
 ```
 
 **All remote.sh commands:**

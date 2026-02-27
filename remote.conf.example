@@ -1,0 +1,8 @@
+## Remote server configuration
+## Copy this file to remote.conf and fill in your details:
+##   cp remote.conf.example remote.conf
+
+REMOTE_USER=ryan
+REMOTE_HOST=172.22.131.34
+REMOTE_DIR=A-Framework-for-Robot-Autonomy
+IMAGE_NAME=a-framework

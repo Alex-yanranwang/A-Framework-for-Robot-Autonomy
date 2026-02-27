@@ -1,0 +1,85 @@
+#!/bin/bash
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+CONF="$SCRIPT_DIR/remote.conf"
+
+if [ ! -f "$CONF" ]; then
+    echo "Error: remote.conf not found."
+    echo "Run: cp remote.conf.example remote.conf"
+    exit 1
+fi
+
+source "$CONF"
+REMOTE="$REMOTE_USER@$REMOTE_HOST"
+CONTAINER="${CONTAINER_NAME:-a-framework}"
+
+case "$1" in
+  build)
+    echo "Building Docker image on $REMOTE_HOST..."
+    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker build -t $IMAGE_NAME ."
+    ;;
+
+  up)
+    echo "Starting container in background on $REMOTE_HOST..."
+    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER -v \$(pwd)/src:/catkin_ws/src $IMAGE_NAME tail -f /dev/null"
+    echo "Container running. Use: $0 exec <cmd>"
+    ;;
+
+  down)
+    echo "Stopping container on $REMOTE_HOST..."
+    ssh "$REMOTE" "docker rm -f $CONTAINER"
+    ;;
+
+  exec)
+    shift
+    if [ -z "$1" ]; then
+      echo "Usage: $0 exec <command>"
+      echo "Example: $0 exec catkin_make"
+      exit 1
+    fi
+    if [ -t 0 ]; then
+      ssh -t "$REMOTE" "docker exec -it $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && $*'"
+    else
+      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && $*'"
+    fi
+    ;;
+
+  ssh)
+    shift
+    if [ -z "$1" ]; then
+      echo "Usage: $0 ssh <command>"
+      echo "Example: $0 ssh git pull"
+      exit 1
+    fi
+    ssh "$REMOTE" "cd ~/$REMOTE_DIR && $*"
+    ;;
+
+  shell)
+    echo "Opening SSH shell on $REMOTE_HOST..."
+    ssh "$REMOTE"
+    ;;
+
+  *)
+    echo "Usage: $0 {build|up|down|exec|ssh|shell}"
+    echo ""
+    echo "Commands:"
+    echo "  build          - Build the Docker image on the remote server"
+    echo "  up             - Start the container in the background"
+    echo "  down           - Stop and remove the container"
+    echo "  exec <cmd>     - Run a command inside the running container"
+    echo "  ssh <cmd>      - Run a command on the server (in the repo dir)"
+    echo "  shell          - SSH into the remote server"
+    echo ""
+    echo "Examples:"
+    echo "  $0 build"
+    echo "  $0 up"
+    echo "  $0 exec catkin_make"
+    echo "  $0 exec roslaunch ego_planner single_run_in_sim.launch"
+    echo "  $0 exec bash    # interactive shell inside container"
+    echo "  $0 down"
+    echo "  $0 ssh git pull"
+    echo "  $0 ssh git status"
+    exit 1
+    ;;
+esac

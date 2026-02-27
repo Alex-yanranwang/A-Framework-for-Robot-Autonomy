@@ -4,55 +4,86 @@ Autonomous navigation for an (aerial) robot - a comprehensive framework integrat
 ## Docker Quickstart
 
 ### Prerequisites
-- [Docker](https://docs.docker.com/get-docker/) installed
+- [Docker](https://docs.docker.com/get-docker/) installed on the build machine
+- [Foxglove Studio](https://foxglove.dev/download) on your local machine (for visualization)
 
-### Build
+### Option A: Local machine (build and run directly)
+
 ```bash
 git clone https://github.com/RyanSelesnik/A-Framework-for-Robot-Autonomy.git
 cd A-Framework-for-Robot-Autonomy
 docker build -t a-framework .
-```
-
-### Run
-```bash
 docker run -it -v $(pwd)/src:/catkin_ws/src a-framework
-```
-This mounts your local `src/` into the container so code edits are reflected immediately.
-
-### Build the ROS workspace (inside the container)
-```bash
+# Inside the container:
 catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release
 catkin_make -DCMAKE_BUILD_TYPE=Release
+roslaunch ego_planner single_run_in_sim.launch rviz:=false
 ```
 
-### Launch the simulator
-```bash
-roslaunch ego_planner single_run_in_sim.launch
-```
-Press `G` in RViz, then click to set a goal point.
+### Option B: Remote server (recommended)
 
-### RViz with local rendering (X11 forwarding)
-To see RViz on your local machine instead of inside the container:
+A helper script `remote.sh` lets you build, run, and visualize from your local machine over SSH.
 
-**macOS** (requires [XQuartz](https://www.xquartz.org/)):
+**Setup (one time):**
 ```bash
-brew install --cask xquartz
-# Log out and back in, then:
-xhost +localhost
-docker run -it \
-  -e DISPLAY=host.docker.internal:0 \
-  -v $(pwd)/src:/catkin_ws/src \
-  a-framework
+cp remote.conf.example remote.conf
+# Edit remote.conf with your server details:
+#   REMOTE_USER=yourname
+#   REMOTE_HOST=your.server.ip
+#   REMOTE_DIR=A-Framework-for-Robot-Autonomy
+#   IMAGE_NAME=a-framework
 ```
 
-**Linux:**
+**Build and run:**
 ```bash
-xhost +local:docker
-docker run -it \
-  -e DISPLAY=$DISPLAY \
-  -v /tmp/.X11-unix:/tmp/.X11-unix \
-  -v $(pwd)/src:/catkin_ws/src \
-  a-framework
+./remote.sh build                        # build Docker image on server
+./remote.sh up                           # start container in background
+./remote.sh exec catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release
+./remote.sh exec catkin_make -DCMAKE_BUILD_TYPE=Release
+```
+
+**Launch the simulator:**
+```bash
+./remote.sh exec roslaunch ego_planner single_run_in_sim.launch rviz:=false
+```
+
+**Visualize with Foxglove (in a separate terminal):**
+```bash
+./remote.sh foxglove
+# Open Foxglove Studio → Open connection → ws://localhost:9090
+```
+
+In Foxglove, add a 3D panel and enable these topics:
+- `/map_generator/global_cloud` — obstacle map
+- `/drone_0_odom_visualization/robot` — drone
+- `/drone_0_odom_visualization/path` — flight path
+- `/drone_0_planning/data_display` — planned trajectory
+
+**Send the drone a goal:**
+```bash
+./remote.sh exec rostopic pub /move_base_simple/goal geometry_msgs/PoseStamped \
+  "'{header: {frame_id: \"world\"}, pose: {position: {x: 10, y: 5, z: 1}, orientation: {w: 1}}}'" --once
+```
+
+**All remote.sh commands:**
+| Command | Description |
+|---|---|
+| `./remote.sh build` | Build Docker image on server |
+| `./remote.sh up` | Start container in background |
+| `./remote.sh down` | Stop and remove container |
+| `./remote.sh exec <cmd>` | Run a command inside the container |
+| `./remote.sh foxglove` | Start rosbridge + SSH tunnel for Foxglove |
+| `./remote.sh ssh <cmd>` | Run a command on the server (in repo dir) |
+| `./remote.sh shell` | SSH into the server |
+
+### Optional build args
+
+| Arg | Default | Description |
+|---|---|---|
+| `REALSENSE` | `OFF` | Set to `ON` to install Intel RealSense SDK |
+
+```bash
+docker build --build-arg REALSENSE=ON -t a-framework .
 ```
 
 ---

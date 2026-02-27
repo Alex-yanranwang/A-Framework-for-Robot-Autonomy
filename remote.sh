@@ -57,7 +57,7 @@ case "$1" in
 
   foxglove)
     echo "Starting rosbridge websocket + SSH tunnel..."
-    ssh "$REMOTE" "docker exec -d $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash && roslaunch rosbridge_server rosbridge_websocket_launch.launch'" 2>/dev/null
+    ssh "$REMOTE" "docker exec -d $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash && roslaunch rosbridge_server rosbridge_websocket.launch'" 2>/dev/null
     sleep 2
     echo "Tunnelling port 9090 to localhost..."
     echo "Open Foxglove Studio and connect to: ws://localhost:9090"

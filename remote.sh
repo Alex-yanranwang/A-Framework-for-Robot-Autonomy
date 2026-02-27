@@ -39,9 +39,9 @@ case "$1" in
       exit 1
     fi
     if [ -t 0 ]; then
-      ssh -t "$REMOTE" "docker exec -it $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash &&$*'"
+      ssh -t "$REMOTE" "docker exec -it $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash && $*'"
     else
-      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash &&$*'"
+      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash && $*'"
     fi
     ;;
 
@@ -53,6 +53,14 @@ case "$1" in
       exit 1
     fi
     ssh "$REMOTE" "cd ~/$REMOTE_DIR && $*"
+    ;;
+
+  goal)
+    x="${2:-10}"
+    y="${3:-5}"
+    z="${4:-1}"
+    echo "Sending goal: x=$x y=$y z=$z"
+    ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && rostopic pub /move_base_simple/goal geometry_msgs/PoseStamped \"{header: {frame_id: world}, pose: {position: {x: $x, y: $y, z: $z}, orientation: {w: 1}}}\" --once'"
     ;;
 
   foxglove)
@@ -71,13 +79,14 @@ case "$1" in
     ;;
 
   *)
-    echo "Usage: $0 {build|up|down|exec|foxglove|ssh|shell}"
+    echo "Usage: $0 {build|up|down|exec|goal|foxglove|ssh|shell}"
     echo ""
     echo "Commands:"
     echo "  build          - Build the Docker image on the remote server"
     echo "  up             - Start the container in the background"
     echo "  down           - Stop and remove the container"
     echo "  exec <cmd>     - Run a command inside the running container"
+    echo "  goal [x y z]   - Send a goal point to the drone (default: 10 5 1)"
     echo "  foxglove       - Start rosbridge + SSH tunnel for Foxglove Studio"
     echo "  ssh <cmd>      - Run a command on the server (in the repo dir)"
     echo "  shell          - SSH into the remote server"

@@ -53,7 +53,8 @@ Terminal 2 — visualization:
 
 Terminal 3 — send a goal:
 ```bash
-./remote.sh exec "rostopic pub /move_base_simple/goal geometry_msgs/PoseStamped '{header: {frame_id: \"world\"}, pose: {position: {x: 10, y: 5, z: 1}, orientation: {w: 1}}}' --once"
+./remote.sh goal              # fly to (10, 5, 1)
+./remote.sh goal 15 -5 2      # fly to (15, -5, 2)
 ```
 
 In Foxglove, add a 3D panel and enable these topics:
@@ -75,6 +76,7 @@ In Foxglove, add a 3D panel and enable these topics:
 | `./remote.sh up` | Start container in background |
 | `./remote.sh down` | Stop and remove container |
 | `./remote.sh exec <cmd>` | Run a command inside the container |
+| `./remote.sh goal [x y z]` | Send a goal point to the drone |
 | `./remote.sh foxglove` | Start rosbridge + SSH tunnel for Foxglove |
 | `./remote.sh ssh <cmd>` | Run a command on the server (in repo dir) |
 | `./remote.sh shell` | SSH into the server |

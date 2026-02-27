@@ -1,6 +1,62 @@
 # Baseline-framework-and-tutorial-for-an-autonomous-robot
 Autonomous navigation for an (aerial) robot - a comprehensive framework integrating vision inertial odometry, trajectory planning and tracking control.
 
+## Docker Quickstart
+
+### Prerequisites
+- [Docker](https://docs.docker.com/get-docker/) installed
+
+### Build
+```bash
+git clone https://github.com/RyanSelesnik/A-Framework-for-Robot-Autonomy.git
+cd A-Framework-for-Robot-Autonomy
+docker build -t a-framework .
+```
+
+### Run
+```bash
+docker run -it -v $(pwd)/src:/catkin_ws/src a-framework
+```
+This mounts your local `src/` into the container so code edits are reflected immediately.
+
+### Build the ROS workspace (inside the container)
+```bash
+catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release
+catkin_make -DCMAKE_BUILD_TYPE=Release
+```
+
+### Launch the simulator
+```bash
+roslaunch ego_planner single_run_in_sim.launch
+```
+Press `G` in RViz, then click to set a goal point.
+
+### RViz with local rendering (X11 forwarding)
+To see RViz on your local machine instead of inside the container:
+
+**macOS** (requires [XQuartz](https://www.xquartz.org/)):
+```bash
+brew install --cask xquartz
+# Log out and back in, then:
+xhost +localhost
+docker run -it \
+  -e DISPLAY=host.docker.internal:0 \
+  -v $(pwd)/src:/catkin_ws/src \
+  a-framework
+```
+
+**Linux:**
+```bash
+xhost +local:docker
+docker run -it \
+  -e DISPLAY=$DISPLAY \
+  -v /tmp/.X11-unix:/tmp/.X11-unix \
+  -v $(pwd)/src:/catkin_ws/src \
+  a-framework
+```
+
+---
+
 ## Algorithms and Papers
 The whole framework includes Kinodynamic path planning and B-spline-based trajectory optimization. This toturial builds on several papers (algorithms):
 - [__KinoJGM: A framework for efficient and accurate robot trajectory generation and tracking in dynamic environments__](https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9812352&casa_token=NtGx-UFm0XIAAAAA:tsefk1JEYnOmA4zo6nku67lRrie3bVqvYzDVn4SF3vMjR4bEvxSipUJUl8nve70Po51UH95ZNA&tag=1), Wang, Yanran, James O'Keeffe, Qiuchen Qian, and David Boyle, IEEE International Conference on Robotics and Automation (__ICRA__), 2022.

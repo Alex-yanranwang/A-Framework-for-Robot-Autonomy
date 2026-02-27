@@ -32,18 +32,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-roslint \
     && rm -rf /var/lib/apt/lists/*
 
-# ── Non-root user ───────────────────────────────────────────────────────────
-RUN useradd -m -s /bin/bash -G sudo dev \
-    && echo "dev ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
-
 # ── Catkin workspace ────────────────────────────────────────────────────────
-RUN mkdir -p /catkin_ws/src && chown -R dev:dev /catkin_ws
+RUN mkdir -p /catkin_ws/src
 
 # ── Entrypoint ──────────────────────────────────────────────────────────────
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-USER dev
 WORKDIR /catkin_ws
 
 ENTRYPOINT ["/entrypoint.sh"]

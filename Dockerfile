@@ -32,6 +32,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-roslint \
     && rm -rf /var/lib/apt/lists/*
 
+# ── Optional: Intel RealSense SDK (set --build-arg REALSENSE=ON to enable) ──
+ARG REALSENSE=OFF
+RUN if [ "$REALSENSE" = "ON" ]; then \
+    apt-key adv --keyserver keyserver.ubuntu.com --recv-key F6E65AC044F831AC80A06380C8B3A55A6F3EFCDE \
+    && sh -c 'echo "deb https://librealsense.intel.com/Debian/apt-repo focal main" > /etc/apt/sources.list.d/realsense.list' \
+    && apt-get update && apt-get install -y --no-install-recommends librealsense2-dev \
+    && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # ── Catkin workspace ────────────────────────────────────────────────────────
 RUN mkdir -p /catkin_ws/src
 

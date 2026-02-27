@@ -42,11 +42,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-roslint \
     && rm -rf /var/lib/apt/lists/*
 
-# ── Python deps (CPU-only PyTorch) ──────────────────────────────────────────
-COPY src/consdred_smpc_ros/requirements.txt /tmp/
-RUN pip3 install --no-cache-dir 'typing-extensions<4.13' \
-    && pip3 install --no-cache-dir torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu \
-    && grep -v '^torch' /tmp/requirements.txt | pip3 install --no-cache-dir -r /dev/stdin
 
 # ── Non-root user ───────────────────────────────────────────────────────────
 RUN useradd -m -s /bin/bash -G sudo dev \

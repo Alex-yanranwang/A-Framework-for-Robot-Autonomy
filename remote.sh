@@ -55,6 +55,20 @@ case "$1" in
     ssh "$REMOTE" "cd ~/$REMOTE_DIR && $*"
     ;;
 
+  sync)
+    echo "Syncing src/ to $REMOTE_HOST..."
+    rsync -avz --delete --exclude='build/' --exclude='devel/' --exclude='CATKIN_IGNORE' \
+      "$SCRIPT_DIR/src/" "$REMOTE:~/$REMOTE_DIR/src/"
+    echo "Done."
+    ;;
+
+  sim)
+    echo "Restarting simulation..."
+    ssh "$REMOTE" "docker exec $CONTAINER bash -c 'pkill -f roslaunch; pkill -f rosmaster' 2>/dev/null" || true
+    sleep 1
+    ssh -t "$REMOTE" "docker exec -it $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && roslaunch ego_planner single_run_in_sim.launch rviz:=false'"
+    ;;
+
   goal)
     x="${2:-10}"
     y="${3:-5}"
@@ -79,12 +93,14 @@ case "$1" in
     ;;
 
   *)
-    echo "Usage: $0 {build|up|down|exec|goal|foxglove|ssh|shell}"
+    echo "Usage: $0 {build|up|down|sync|sim|exec|goal|foxglove|ssh|shell}"
     echo ""
     echo "Commands:"
     echo "  build          - Build the Docker image on the remote server"
     echo "  up             - Start the container in the background"
     echo "  down           - Stop and remove the container"
+    echo "  sync           - Rsync src/ to the server (no git needed)"
+    echo "  sim            - Restart the simulation"
     echo "  exec <cmd>     - Run a command inside the running container"
     echo "  goal [x y z]   - Send a goal point to the drone (default: 10 5 1)"
     echo "  foxglove       - Start rosbridge + SSH tunnel for Foxglove Studio"

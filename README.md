@@ -41,7 +41,7 @@ docker build --build-arg REALSENSE=ON -t a-framework .
 
 ## Remote Development (Optional)
 
-If running on a remote server (e.g. GPU workstation), a helper script `remote.sh` lets you build, run, and visualize from your local machine over SSH.
+If running on a remote server (e.g. GPU workstation), a helper script `run.sh` lets you build, run, and visualize from your local machine over SSH.
 
 ### Setup (one time)
 
@@ -59,33 +59,33 @@ cp remote.conf.example remote.conf
 One command does everything — builds the image, starts the container, compiles the workspace, launches the simulation, and opens a Foxglove tunnel:
 
 ```bash
-./remote.sh run
+./run.sh run
 ```
 
 In a second terminal, send goals:
 ```bash
-./remote.sh goal              # fly to (10, 5, 1)
-./remote.sh goal 15 -5 2      # fly to (15, -5, 2)
+./run.sh goal              # fly to (10, 5, 1)
+./run.sh goal 15 -5 2      # fly to (15, -5, 2)
 ```
 
 ### Subsequent Runs
 
 `run` detects what's already done and skips completed steps:
 ```bash
-./remote.sh run     # skips build/up/compile if already done
+./run.sh run     # skips build/up/compile if already done
 ```
 
 ### After Code Changes
 
 ```bash
-./remote.sh sync && ./remote.sh recompile
-./remote.sh run
+./run.sh sync && ./run.sh recompile
+./run.sh run
 ```
 
 ### Check State
 
 ```bash
-./remote.sh status
+./run.sh status
 ```
 
 ### All Commands
@@ -111,7 +111,7 @@ In a second terminal, send goals:
 
 ### Foxglove Visualization
 
-After running `./remote.sh foxglove`, open [Foxglove Studio](https://foxglove.dev/download) and connect to `ws://localhost:9090`. Add a 3D panel and enable:
+After running `./run.sh foxglove`, open [Foxglove Studio](https://foxglove.dev/download) and connect to `ws://localhost:9090`. Add a 3D panel and enable:
 - `/map_generator/global_cloud` — obstacle map
 - `/drone_0_odom_visualization/robot` — drone
 - `/drone_0_odom_visualization/path` — flight path

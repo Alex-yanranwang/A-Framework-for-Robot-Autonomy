@@ -219,7 +219,7 @@ case "$1" in
     sleep 2
     echo ""
     echo "Connect Foxglove to ws://localhost:9090"
-    echo "Send goals:  ./remote.sh goal 10 5 1"
+    echo "Send goals:  ./run.sh goal 10 5 1"
     echo "Press Ctrl+C to stop"
     start_tunnel 9090
     ;;

@@ -1,4 +1,4 @@
-## Configuration for run.sh
+## Configuration for ./run.sh
 ## Copy this file to remote.conf and fill in your details:
 ##   cp remote.conf.example remote.conf
 

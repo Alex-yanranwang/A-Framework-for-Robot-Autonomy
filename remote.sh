@@ -14,16 +14,42 @@ source "$CONF"
 REMOTE="$REMOTE_USER@$REMOTE_HOST"
 CONTAINER="${CONTAINER_NAME:-a-framework}"
 
+# --- State detection helpers ---
+
+image_exists() {
+  ssh "$REMOTE" "docker image inspect $IMAGE_NAME" >/dev/null 2>&1
+}
+
+container_running() {
+  ssh "$REMOTE" "docker inspect -f '{{.State.Running}}' $CONTAINER 2>/dev/null" | grep -q true
+}
+
+workspace_built() {
+  ssh "$REMOTE" "docker exec $CONTAINER test -f /catkin_ws/devel/setup.bash" 2>/dev/null
+}
+
+sim_running() {
+  ssh "$REMOTE" "docker exec $CONTAINER pgrep -f rosmaster" >/dev/null 2>&1
+}
+
 case "$1" in
   build)
-    echo "Building Docker image on $REMOTE_HOST..."
-    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker build -t $IMAGE_NAME ."
+    if image_exists; then
+      echo "Image already built. Use '$0 rebuild' to force."
+    else
+      echo "Building Docker image on $REMOTE_HOST..."
+      ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker build -t $IMAGE_NAME ."
+    fi
     ;;
 
   up)
-    echo "Starting container in background on $REMOTE_HOST..."
-    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER --network=host -v \$(pwd)/src:/catkin_ws/src -v \$(pwd)/scripts:/scripts:ro $IMAGE_NAME tail -f /dev/null"
-    echo "Container running. Use: $0 exec <cmd>"
+    if container_running; then
+      echo "Container already running."
+    else
+      echo "Starting container in background on $REMOTE_HOST..."
+      ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER --network=host -v \$(pwd)/src:/catkin_ws/src -v \$(pwd)/scripts:/scripts:ro $IMAGE_NAME tail -f /dev/null"
+      echo "Container running. Use: $0 exec <cmd>"
+    fi
     ;;
 
   down)
@@ -63,10 +89,16 @@ case "$1" in
     ;;
 
   sim)
-    echo "Restarting simulation..."
-    ssh "$REMOTE" "docker exec $CONTAINER bash -c 'pkill -f roslaunch; pkill -f rosmaster' 2>/dev/null" || true
-    sleep 1
-    ssh -t "$REMOTE" "docker exec -it $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && roslaunch ego_planner single_run_in_sim.launch rviz:=false'"
+    if sim_running; then
+      echo "Simulation already running."
+    else
+      echo "Starting simulation (detached)..."
+      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'pkill -f roslaunch; pkill -f rosmaster' 2>/dev/null" || true
+      sleep 1
+      ssh "$REMOTE" "docker exec -d $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && roslaunch ego_planner single_run_in_sim.launch rviz:=false'"
+      sleep 3
+      echo "Simulation started in background."
+    fi
     ;;
 
   goal)
@@ -100,20 +132,106 @@ case "$1" in
     ssh -N -L 6080:localhost:6080 "$REMOTE"
     ;;
 
+  run)
+    set +e
+
+    # Step 1: Build image if needed
+    if image_exists; then
+      echo "Image already built."
+    else
+      echo "Building Docker image..."
+      ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker build -t $IMAGE_NAME ."
+    fi
+
+    # Step 2: Start container if needed
+    if container_running; then
+      echo "Container already running."
+    else
+      echo "Starting container..."
+      ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker rm -f $CONTAINER 2>/dev/null; docker run -d --name $CONTAINER --network=host -v \$(pwd)/src:/catkin_ws/src -v \$(pwd)/scripts:/scripts:ro $IMAGE_NAME tail -f /dev/null"
+    fi
+
+    # Step 3: Compile if needed
+    if workspace_built; then
+      echo "Workspace already compiled."
+    else
+      echo "Compiling workspace..."
+      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release -C /catkin_ws'"
+      ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && catkin_make -DCMAKE_BUILD_TYPE=Release -C /catkin_ws'"
+    fi
+
+    # Step 4: Start sim in background if not running
+    if sim_running; then
+      echo "Simulation already running."
+    else
+      echo "Starting simulation..."
+      ssh "$REMOTE" "docker exec -d $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && roslaunch ego_planner single_run_in_sim.launch rviz:=false'"
+      echo "Waiting for rosmaster..."
+      for i in $(seq 1 15); do
+        if sim_running; then
+          break
+        fi
+        sleep 1
+      done
+      if ! sim_running; then
+        echo "Error: simulation failed to start."
+        exit 1
+      fi
+      echo "Simulation started."
+    fi
+
+    # Step 5: Start rosbridge + tunnel (same as foxglove command)
+    ssh "$REMOTE" "docker exec $CONTAINER bash -c 'pkill -9 -f rosbridge'" 2>/dev/null || true
+    sleep 1
+    echo "Starting rosbridge websocket..."
+    ssh "$REMOTE" "docker exec -d $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && [ -f /catkin_ws/devel/setup.bash ] && source /catkin_ws/devel/setup.bash && roslaunch rosbridge_server rosbridge_websocket.launch'" 2>/dev/null
+    sleep 2
+    echo ""
+    echo "Connect Foxglove to ws://localhost:9090"
+    echo "Send goals:  ./remote.sh goal 10 5 1"
+    echo "Press Ctrl+C to stop the tunnel"
+    ssh -N -L 9090:localhost:9090 "$REMOTE"
+    ;;
+
+  status)
+    echo "Image:     $(image_exists && echo 'built' || echo 'not built')"
+    echo "Container: $(container_running && echo 'running' || echo 'stopped')"
+    echo "Workspace: $(workspace_built && echo 'compiled' || echo 'not compiled')"
+    echo "Sim:       $(sim_running && echo 'running' || echo 'stopped')"
+    ;;
+
+  rebuild)
+    echo "Force rebuilding Docker image on $REMOTE_HOST..."
+    ssh "$REMOTE" "cd ~/$REMOTE_DIR && docker build --no-cache -t $IMAGE_NAME ."
+    ;;
+
+  recompile)
+    echo "Recompiling workspace..."
+    ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release -C /catkin_ws'"
+    ssh "$REMOTE" "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && catkin_make -DCMAKE_BUILD_TYPE=Release -C /catkin_ws'"
+    echo "Done."
+    ;;
+
   shell)
     echo "Opening SSH shell on $REMOTE_HOST..."
     ssh "$REMOTE"
     ;;
 
   *)
-    echo "Usage: $0 {build|up|down|sync|sim|exec|goal|foxglove|rviz|ssh|shell}"
+    echo "Usage: $0 {run|status|build|rebuild|up|down|sync|sim|recompile|exec|goal|foxglove|vnc|ssh|shell}"
+    echo ""
+    echo "Quick start:"
+    echo "  run            - Do everything: build, up, compile, sim, foxglove tunnel"
+    echo "  status         - Show what's currently running"
     echo ""
     echo "Commands:"
-    echo "  build          - Build the Docker image on the remote server"
-    echo "  up             - Start the container in the background"
+    echo "  build          - Build the Docker image (skips if already built)"
+    echo "  rebuild        - Force rebuild the Docker image (--no-cache)"
+    echo "  up             - Start the container (skips if already running)"
     echo "  down           - Stop and remove the container"
     echo "  sync           - Rsync src/ to the server (no git needed)"
-    echo "  sim            - Restart the simulation"
+    echo "  sim            - Start simulation in background (skips if running)"
+    echo "  recompile      - Force recompile the catkin workspace"
     echo "  exec <cmd>     - Run a command inside the running container"
     echo "  goal [x y z]   - Send a goal point to the drone (default: 10 5 1)"
     echo "  foxglove       - Start rosbridge + SSH tunnel for Foxglove Studio"
@@ -122,15 +240,12 @@ case "$1" in
     echo "  shell          - SSH into the remote server"
     echo ""
     echo "Examples:"
-    echo "  $0 build"
-    echo "  $0 up"
-    echo "  $0 exec catkin_make"
-    echo "  $0 exec roslaunch ego_planner single_run_in_sim.launch"
-    echo "  $0 exec bash    # interactive shell inside container"
-    echo "  $0 foxglove     # then open Foxglove Studio"
-    echo "  $0 down"
-    echo "  $0 ssh git pull"
-    echo "  $0 ssh git status"
+    echo "  $0 run                  # first time: does everything"
+    echo "  $0 run                  # again: skips build/up/compile, starts sim + tunnel"
+    echo "  $0 goal 15 -5 2         # send drone to waypoint (in another terminal)"
+    echo "  $0 sync && $0 recompile # after code changes"
+    echo "  $0 status               # check what's running"
+    echo "  $0 down                 # tear down"
     exit 1
     ;;
 esac

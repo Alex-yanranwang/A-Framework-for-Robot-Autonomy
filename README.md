@@ -1,30 +1,50 @@
 # Baseline-framework-and-tutorial-for-an-autonomous-robot
 Autonomous navigation for an (aerial) robot - a comprehensive framework integrating vision inertial odometry, trajectory planning and tracking control.
 
-## Docker Quickstart
+## Quick Start (Docker)
 
 ### Prerequisites
-- [Docker](https://docs.docker.com/get-docker/) installed on the build machine
-- [Foxglove Studio](https://foxglove.dev/download) on your local machine (for visualization)
+- [Docker](https://docs.docker.com/get-docker/) installed
 
-### Option A: Local machine (build and run directly)
+### Build and Run
 
 ```bash
 git clone https://github.com/RyanSelesnik/A-Framework-for-Robot-Autonomy.git
 cd A-Framework-for-Robot-Autonomy
 docker build -t a-framework .
-docker run -it -v $(pwd)/src:/catkin_ws/src a-framework
-# Inside the container:
+docker run -it --network=host -v $(pwd)/src:/catkin_ws/src a-framework
+```
+
+Inside the container:
+```bash
 catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release
 catkin_make -DCMAKE_BUILD_TYPE=Release
+roslaunch ego_planner single_run_in_sim.launch
+```
+
+To run headless (no display):
+```bash
 roslaunch ego_planner single_run_in_sim.launch rviz:=false
 ```
 
-### Option B: Remote server (recommended)
+### Optional Build Args
 
-A helper script `remote.sh` lets you build, run, and visualize from your local machine over SSH.
+| Arg | Default | Description |
+|---|---|---|
+| `REALSENSE` | `OFF` | Set to `ON` to install Intel RealSense SDK |
 
-**Setup (one time):**
+```bash
+docker build --build-arg REALSENSE=ON -t a-framework .
+```
+
+---
+
+## Remote Development (Optional)
+
+If running on a remote server (e.g. GPU workstation), a helper script `remote.sh` lets you build, run, and visualize from your local machine over SSH.
+
+### Setup (one time)
+
 ```bash
 cp remote.conf.example remote.conf
 # Edit remote.conf with your server details:
@@ -34,62 +54,68 @@ cp remote.conf.example remote.conf
 #   IMAGE_NAME=a-framework
 ```
 
-**From scratch (3 terminals):**
+### From Scratch
 
-Terminal 1 — build and launch:
+One command does everything — builds the image, starts the container, compiles the workspace, launches the simulation, and opens a Foxglove tunnel:
+
 ```bash
-./remote.sh build
-./remote.sh up
-./remote.sh exec "catkin_make --pkg quadrotor_msgs -DCMAKE_BUILD_TYPE=Release"
-./remote.sh exec "catkin_make -DCMAKE_BUILD_TYPE=Release"
-./remote.sh exec "roslaunch ego_planner single_run_in_sim.launch rviz:=false"
+./remote.sh run
 ```
 
-Terminal 2 — visualization:
-```bash
-./remote.sh foxglove
-# Open Foxglove Studio → Open connection → ws://localhost:9090
-```
-
-Terminal 3 — send a goal:
+In a second terminal, send goals:
 ```bash
 ./remote.sh goal              # fly to (10, 5, 1)
 ./remote.sh goal 15 -5 2      # fly to (15, -5, 2)
 ```
 
-In Foxglove, add a 3D panel and enable these topics:
+### Subsequent Runs
+
+`run` detects what's already done and skips completed steps:
+```bash
+./remote.sh run     # skips build/up/compile if already done
+```
+
+### After Code Changes
+
+```bash
+./remote.sh sync && ./remote.sh recompile
+./remote.sh run
+```
+
+### Check State
+
+```bash
+./remote.sh status
+```
+
+### All Commands
+
+| Command | Description |
+|---|---|
+| `run` | Do everything: build, up, compile, sim, foxglove tunnel |
+| `status` | Show what's currently running |
+| `build` | Build Docker image (skips if already built) |
+| `rebuild` | Force rebuild image (`--no-cache`) |
+| `up` | Start container (skips if already running) |
+| `down` | Stop and remove container |
+| `sync` | Rsync `src/` to server (no git needed) |
+| `sim` | Start simulation in background (skips if running) |
+| `recompile` | Force recompile the catkin workspace |
+| `exec <cmd>` | Run a command inside the container |
+| `goal [x y z]` | Send a goal point to the drone (default: 10 5 1) |
+| `foxglove` | Rosbridge + SSH tunnel for Foxglove Studio |
+| `vnc` | Browser-based RViz via VNC |
+| `ssh <cmd>` | Run a command on the server (in repo dir) |
+| `shell` | SSH into the server |
+
+
+### Foxglove Visualization
+
+After running `./remote.sh foxglove`, open [Foxglove Studio](https://foxglove.dev/download) and connect to `ws://localhost:9090`. Add a 3D panel and enable:
 - `/map_generator/global_cloud` — obstacle map
 - `/drone_0_odom_visualization/robot` — drone
 - `/drone_0_odom_visualization/path` — flight path
-- `/drone_0_planning/data_display` — planned trajectory
-
-**Subsequent runs** (container already built):
-```bash
-./remote.sh up
-./remote.sh exec "roslaunch ego_planner single_run_in_sim.launch rviz:=false"
-```
-
-**All remote.sh commands:**
-| Command | Description |
-|---|---|
-| `./remote.sh build` | Build Docker image on server |
-| `./remote.sh up` | Start container in background |
-| `./remote.sh down` | Stop and remove container |
-| `./remote.sh exec <cmd>` | Run a command inside the container |
-| `./remote.sh goal [x y z]` | Send a goal point to the drone |
-| `./remote.sh foxglove` | Start rosbridge + SSH tunnel for Foxglove |
-| `./remote.sh ssh <cmd>` | Run a command on the server (in repo dir) |
-| `./remote.sh shell` | SSH into the server |
-
-### Optional build args
-
-| Arg | Default | Description |
-|---|---|---|
-| `REALSENSE` | `OFF` | Set to `ON` to install Intel RealSense SDK |
-
-```bash
-docker build --build-arg REALSENSE=ON -t a-framework .
-```
+- `/drone_0_ego_planner_node/optimal_list` — planned trajectory
 
 ---
 
@@ -119,7 +145,7 @@ The whole framework includes Kinodynamic path planning and B-spline-based trajec
     - `CBRK_IO_SAFETY`: 22027
     - `SYS_USE_IO`: 0
 
-There is no need to configure `SYS_USE_IO` for Pixhawk 6C. It does not exist and is not needed as mentioned [here](https://discuss.px4.io/t/pixhawk-6c-and-spektrum-receiver-not-communicating-after-updating-to-v1-14/37841/2). 
+There is no need to configure `SYS_USE_IO` for Pixhawk 6C. It does not exist and is not needed as mentioned [here](https://discuss.px4.io/t/pixhawk-6c-and-spektrum-receiver-not-communicating-after-updating-to-v1-14/37841/2).
 - **Motor Rotation Checking**
   - Check that propellers are NOT installed!!!
 
@@ -179,7 +205,7 @@ There is no need to configure `SYS_USE_IO` for Pixhawk 6C. It does not exist and
   - Add the following line at the end: `192.168.**.** A-Framework-for-Robot-Autonomy`.
   - Ping the hostname: `ping A-Framework-for-Robot-Autonomy`.
   - Connect to the remote host via SSH: `ssh A-Framework-for-Robot-Autonomy@A-Framework-for-Robot-Autonomy` (`ssh username@alias`).
-- **ROS Multiple Machines Configuration** 
+- **ROS Multiple Machines Configuration**
   - Purpose:
     - Decrease the computation pressure on on-board computers.
     - Enable swarm aerial robotics by distributing computation across on-board computers and ground stations.
@@ -244,7 +270,7 @@ There is no need to configure `SYS_USE_IO` for Pixhawk 6C. It does not exist and
   - Launch the PX4 controller: `roslaunch px4ctrl run_ctrl.launch`.
   - Run `sh shfiles/takeoff.sh`. Adjust the `hover_percent` parameter if the robot cannot take off or if it flies over 1 meter before descending.
   - Control the position of the robot using the controls similar to DJI.
-  - To land, set the throttle to the lowest level. After the robot is on the ground, set channel 
+  - To land, set the throttle to the lowest level. After the robot is on the ground, set channel
 - **Real Flight experiments**
   - Automatic takeoff (see the steps above)
   - Launch trajectory planning: `roslaunch ego-planner single_run_in_exp.launch`
@@ -302,37 +328,32 @@ There is no need to configure `SYS_USE_IO` for Pixhawk 6C. It does not exist and
   ```
   sudo swapoff -a
   wait
-  
+
   sudo fallocate -l 12G /mnt/12GB.swap
   wait
-  
+
   sudo chmod 600 /mnt/12GB.swap
   wait
-  
+
   sudo swapon /mnt/12GB.swap
   wait
-  
+
   sudo swapon --show
   wait
-  
-  echo '/mnt/12GB.swap swap swap defaults 0 0' | sudo tee -a /etc/fstab
-  wait
-  
+
   free -h
   wait
   ```
 - Use Nvidia recommended link to install OpenCV 4.6.0 [here](https://github.com/AastaNV/JEP/blob/master/script/install_opencv4.6.0_Jetson.sh).
-- The essential software environment is same as VINS-Fusion. Besides, it requires OpenCV cuda version.(Only test it on OpenCV 4.5.3 and 4.6.0 with CUDA/CUDNN), and it have to rebuild the cv_bridge after install the OpenCV4 so that the OutOfMemoryError will not happend. 
+- The essential software environment is same as VINS-Fusion. Besides, it requires OpenCV cuda version.(Only test it on OpenCV 4.5.3 and 4.6.0 with CUDA/CUDNN), and it have to rebuild the cv_bridge after install the OpenCV4 so that the OutOfMemoryError will not happend.
 For opencv, add the path of the **OpenCVConfig.cmake** file and **cv_bridgeConfig.cmake** file to your following packages VINS-Fusion/camera_models/CMakeLists.txt (change Line 16), VINS-Fusion/loop_fusion/CMakeLists.txt (Line 19) and VINS-Fusion/vins_estimator/CMakeLists.txt (Line 9 and 19) by adding following lines right before `find_package(OpenCV 4 REQUIRED)` as:
 ```
 set(OpenCV_DIR /home/mannan/Downloads/workspace/opencv-4.6.0/release) #/home/mannan/Downloads is where your [OpenCV 4.6.0 sh](https://github.com/AastaNV/JEP/blob/master/script/install_opencv4.6.0_Jetson.sh) file was placed. You need to modify it according to your computer name
 set(cv_bridge_DIR /opt/ros/noetic/share/cv_bridge/cmake)
 set(cv_bridge_DIR /home/mannan/Sysal-Autonomous-Drone/devel/share/cv_bridge/cmake)
 ```
-**Note:** For [OpenCV 4.6.0](https://github.com/AastaNV/JEP/blob/master/script/install_opencv4.6.0_Jetson.sh), built from source the defaulc `cv_bridge` insalled does not work. You must clone that package from the main repository using 
+**Note:** For [OpenCV 4.6.0](https://github.com/AastaNV/JEP/blob/master/script/install_opencv4.6.0_Jetson.sh), built from source the defaulc `cv_bridge` insalled does not work. You must clone that package from the main repository using
 ```
 git clone --branch noetic https://github.com/ros-perception/vision_opencv.git
 ```
-and build it in your respository. Otherwise, the default path setting `set(cv_bridge_DIR /opt/ros/noetic/share/cv_bridge/cmake)` will throw an error `OutOfMemoryError`. 
-
-
+and build it in your respository. Otherwise, the default path setting `set(cv_bridge_DIR /opt/ros/noetic/share/cv_bridge/cmake)` will throw an error `OutOfMemoryError`.

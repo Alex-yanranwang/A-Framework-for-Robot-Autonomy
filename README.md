@@ -104,7 +104,6 @@ In a second terminal, send goals:
 | `exec <cmd>` | Run a command inside the container |
 | `goal [x y z]` | Send a goal point to the drone (default: 10 5 1) |
 | `foxglove` | Rosbridge + SSH tunnel for Foxglove Studio |
-| `vnc` | Browser-based RViz via VNC |
 | `ssh <cmd>` | Run a command on the server (in repo dir) |
 | `shell` | SSH into the server |
 

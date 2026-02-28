@@ -152,17 +152,6 @@ case "$1" in
     start_tunnel 9090
     ;;
 
-  vnc)
-    echo "Starting VNC + RViz..."
-    run_cmd "docker exec $CONTAINER bash /catkin_ws/src/scripts/start_vnc.sh" 2>/dev/null || \
-    run_cmd "docker exec $CONTAINER bash /scripts/start_vnc.sh" 2>/dev/null
-    run_cmd "docker exec -d -e DISPLAY=:99 $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && rviz -d /catkin_ws/src/planner/plan_manage/launch/sim.rviz'" 2>/dev/null
-    sleep 1
-    echo "Open http://localhost:6080/vnc.html in your browser"
-    echo "Press Ctrl+C to stop"
-    start_tunnel 6080
-    ;;
-
   run)
     set +e
 
@@ -254,7 +243,7 @@ case "$1" in
     ;;
 
   *)
-    echo "Usage: $0 {run|status|build|rebuild|up|down|sync|sim|recompile|exec|goal|foxglove|vnc|ssh|shell}"
+    echo "Usage: $0 {run|status|build|rebuild|up|down|sync|sim|recompile|exec|goal|foxglove|ssh|shell}"
     echo ""
     echo "Quick start:"
     echo "  run            - Do everything: build, up, compile, sim, foxglove tunnel"
@@ -271,7 +260,6 @@ case "$1" in
     echo "  exec <cmd>     - Run a command inside the running container"
     echo "  goal [x y z]   - Send a goal point to the drone (default: 10 5 1)"
     echo "  foxglove       - Start rosbridge + tunnel for Foxglove Studio"
-    echo "  vnc            - Start RViz via VNC (open localhost:6080/vnc.html)"
     echo "  ssh <cmd>      - Run a command on the server (remote mode only)"
     echo "  shell          - Open a shell (SSH remote / container local)"
     echo ""

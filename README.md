@@ -96,6 +96,44 @@ docker build --build-arg REALSENSE=ON -t a-framework .
 ./run.sh down --force      # stop and remove container (no warning)
 ```
 
+### Trajectory Commands
+
+Fly predefined shapes, record flight data, and generate plots:
+
+```bash
+./run.sh run --no-foxglove    # start sim first (if not already running)
+./run.sh traj figure8         # fly figure-8 and plot results
+./run.sh traj circle --radius 4
+./run.sh traj square --size 8
+./run.sh traj line --num-points 8
+```
+
+Use `--dry-run` to preview waypoints without flying:
+```bash
+./run.sh traj figure8 --dry-run
+```
+
+Custom planner params automatically restart the sim:
+```bash
+./run.sh traj figure8 --max-vel 1.5 --max-acc 4.0
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--radius <float>` | 5.0 | Radius for circle/figure8 |
+| `--size <float>` | 10.0 | Side length for square/line |
+| `--center-x <float>` | 0.0 | Center X |
+| `--center-y <float>` | 0.0 | Center Y |
+| `--num-points <int>` | 16 | Number of waypoints |
+| `--max-vel <float>` | 2.0 | Max velocity (restarts sim) |
+| `--max-acc <float>` | 6.0 | Max acceleration (restarts sim) |
+| `--waypoint-thresh <float>` | 1.5 | Proximity to advance waypoint (m) |
+| `--timeout <int>` | 120 | Max flight time (s) |
+| `--no-plot` | | Skip plot generation |
+| `--dry-run` | | Print waypoints, don't fly |
+
+Results are saved to `src/traj/results/<timestamp>_<shape>/` containing `odom.csv`, `obstacles.csv`, `meta.json`, and a `<shape>.png` plot.
+
 ### Custom Launch Files
 
 Both `sim` and `restart` accept optional launch file and arguments:
@@ -117,6 +155,7 @@ Both `sim` and `restart` accept optional launch file and arguments:
 | `stop` | Stop ROS processes but keep the container running |
 | **Simulation** | |
 | `goal [x y z]` | Send a goal point to the drone (default: 10 5 1) |
+| `traj <shape> [flags]` | Fly a trajectory and plot results (figure8, circle, square, line) |
 | `sim [launch] [args]` | Start simulation in background (default: `single_run_in_sim.launch rviz:=false`) |
 | `foxglove` | Rosbridge + SSH tunnel for Foxglove Studio |
 | **Streaming data** | |

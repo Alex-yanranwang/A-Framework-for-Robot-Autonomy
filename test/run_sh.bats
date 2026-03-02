@@ -518,3 +518,55 @@ EOF
   [[ "$output" == *"Opening shell in container"* ]]
   grep -q "docker exec" "$MOCK_LOG"
 }
+
+# -------------------------------------------------------
+# traj command
+# -------------------------------------------------------
+
+@test "traj without shape shows usage" {
+  run "$RUN" traj
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Usage:"*"traj <shape>"* ]]
+  [[ "$output" == *"figure8"* ]]
+}
+
+@test "traj with unknown shape shows error" {
+  run "$RUN" traj hexagon
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unknown shape"* ]]
+  [[ "$output" == *"hexagon"* ]]
+}
+
+@test "traj fails when container not running" {
+  export MOCK_CONTAINER_RUNNING=false
+  run "$RUN" traj figure8
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"container is not running"* ]]
+}
+
+@test "traj fails when sim not running" {
+  export MOCK_SIM_RUNNING=false
+  run "$RUN" traj figure8
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"simulation is not running"* ]]
+}
+
+@test "traj --dry-run runs flyer with dry-run flag" {
+  run "$RUN" traj figure8 --dry-run
+  [ "$status" -eq 0 ]
+  grep -q "fly_trajectory.py figure8" "$MOCK_LOG"
+  grep -q "\-\-dry-run" "$MOCK_LOG"
+}
+
+@test "traj completions include shapes" {
+  run "$RUN" --completions
+  [[ "$output" == *"figure8"* ]]
+  [[ "$output" == *"circle"* ]]
+  [[ "$output" == *"square"* ]]
+  [[ "$output" == *"line"* ]]
+}
+
+@test "traj appears in help text" {
+  run "$RUN"
+  [[ "$output" == *"traj <shape>"* ]]
+}

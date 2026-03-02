@@ -185,7 +185,7 @@ start_tunnel() {
 if [ "$1" = "--completions" ]; then
   cat <<'COMP'
 _run_sh() {
-  local commands=(setup run status restart build rebuild-image up down sync sim recompile exec goal foxglove topics sub hz nodes logs stop ssh shell)
+  local commands=(setup run status restart build rebuild-image up down sync sim recompile exec goal foxglove topics sub hz nodes logs stop ssh shell traj)
   if (( CURRENT == 2 )); then
     _describe 'command' commands
   elif (( CURRENT == 3 )); then
@@ -198,6 +198,10 @@ _run_sh() {
         local flags=('--force:Skip safety warning if sim is running')
         _describe 'flag' flags
         ;;
+      traj)
+        local shapes=('figure8:Figure-8 trajectory' 'circle:Circular trajectory' 'square:Square trajectory' 'line:Straight line trajectory')
+        _describe 'shape' shapes
+        ;;
       sub|hz)
         local topics
         topics=("${(@f)$(./run.sh topics 2>/dev/null)}")
@@ -206,6 +210,9 @@ _run_sh() {
         fi
         ;;
     esac
+  elif (( CURRENT >= 4 )) && [[ "${words[2]}" == "traj" ]]; then
+    local flags=('--radius:Radius for circle/figure8' '--size:Side length for square/line' '--center-x:Center X' '--center-y:Center Y' '--num-points:Number of waypoints' '--max-vel:Max velocity' '--max-acc:Max acceleration' '--waypoint-thresh:Proximity to advance' '--timeout:Max seconds' '--no-plot:Skip plotting' '--dry-run:Print waypoints only')
+    _describe 'flag' flags
   fi
 }
 compdef _run_sh run.sh
@@ -404,6 +411,129 @@ case "$1" in
     fi
     ;;
 
+  traj)
+    require_container
+    shift
+    SHAPE="$1"
+    if [ -z "$SHAPE" ]; then
+      echo "Usage: $0 traj <shape> [flags]"
+      echo ""
+      echo "Shapes: figure8, circle, square, line"
+      echo ""
+      echo "Trajectory params:"
+      echo "  --radius <float>         Radius for circle/figure8 (default: 5.0)"
+      echo "  --size <float>           Side length for square/line (default: 10.0)"
+      echo "  --center-x <float>       Center X (default: 0.0)"
+      echo "  --center-y <float>       Center Y (default: 0.0)"
+      echo "  --num-points <int>       Number of waypoints (default: 16)"
+      echo ""
+      echo "Planner params (triggers sim restart):"
+      echo "  --max-vel <float>        Max velocity (default: 2.0)"
+      echo "  --max-acc <float>        Max acceleration (default: 6.0)"
+      echo ""
+      echo "Execution:"
+      echo "  --waypoint-thresh <float>  Proximity to advance (default: 1.5m)"
+      echo "  --timeout <int>            Max seconds (default: 120)"
+      echo ""
+      echo "Flags:"
+      echo "  --no-plot                Skip plotting"
+      echo "  --dry-run                Print waypoints, don't fly"
+      exit 1
+    fi
+    shift
+
+    # Validate shape
+    case "$SHAPE" in
+      figure8|circle|square|line) ;;
+      *)
+        echo "Error: unknown shape '$SHAPE'"
+        echo "Valid shapes: figure8, circle, square, line"
+        exit 1
+        ;;
+    esac
+
+    # Parse flags
+    TRAJ_MAX_VEL="2.0"
+    TRAJ_MAX_ACC="6.0"
+    NO_PLOT=false
+    DRY_RUN=false
+    FLYER_ARGS=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --max-vel)  TRAJ_MAX_VEL="$2"; FLYER_ARGS="$FLYER_ARGS --max-vel $2"; shift 2 ;;
+        --max-acc)  TRAJ_MAX_ACC="$2"; FLYER_ARGS="$FLYER_ARGS --max-acc $2"; shift 2 ;;
+        --no-plot)  NO_PLOT=true; shift ;;
+        --dry-run)  DRY_RUN=true; FLYER_ARGS="$FLYER_ARGS --dry-run"; shift ;;
+        --radius|--size|--center-x|--center-y|--num-points|--waypoint-thresh|--timeout)
+          FLYER_ARGS="$FLYER_ARGS $1 $2"; shift 2 ;;
+        *)
+          echo "Error: unknown flag '$1'"
+          exit 1
+          ;;
+      esac
+    done
+
+    # Dry run doesn't need sim
+    if [ "$DRY_RUN" = "true" ]; then
+      run_cmd "docker exec $CONTAINER bash -c 'cd /catkin_ws/src/traj && python3 fly_trajectory.py $SHAPE --results-dir /tmp/traj-dry $FLYER_ARGS'"
+      exit 0
+    fi
+
+    # Ensure sim is running; restart if max_vel/max_acc differ from defaults
+    if [ "$TRAJ_MAX_VEL" != "2.0" ] || [ "$TRAJ_MAX_ACC" != "6.0" ]; then
+      echo "Custom planner params detected — restarting sim with max_vel=$TRAJ_MAX_VEL max_acc=$TRAJ_MAX_ACC..."
+      run_cmd "docker exec $CONTAINER bash -c 'pkill -f roslaunch; pkill -f rosmaster; pkill -f rosbridge'" 2>/dev/null || true
+      sleep 2
+      run_cmd "docker exec -d $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && roslaunch ego_planner single_run_in_sim.launch rviz:=false max_vel:=$TRAJ_MAX_VEL max_acc:=$TRAJ_MAX_ACC'"
+      echo "Waiting for rosmaster..."
+      for i in $(seq 1 15); do
+        if sim_running; then break; fi
+        sleep 1
+      done
+      if ! sim_running; then
+        echo "Error: simulation failed to start."
+        exit 1
+      fi
+      echo "Simulation restarted."
+    elif ! sim_running; then
+      echo "Error: simulation is not running."
+      echo "Start it with: $0 sim  (or: $0 run)"
+      exit 1
+    fi
+
+    # Create results dir
+    RESULTS_SUBDIR="$(date +%Y%m%d_%H%M%S)_${SHAPE}"
+    RESULTS_CONTAINER="/catkin_ws/src/traj/results/$RESULTS_SUBDIR"
+    RESULTS_HOST="$SCRIPT_DIR/src/traj/results/$RESULTS_SUBDIR"
+
+    echo "Flying $SHAPE trajectory..."
+    run_cmd "docker exec $CONTAINER bash -c 'source /opt/ros/noetic/setup.bash && source /catkin_ws/devel/setup.bash && cd /catkin_ws/src/traj && python3 fly_trajectory.py $SHAPE --results-dir $RESULTS_CONTAINER $FLYER_ARGS'"
+    FLIGHT_EXIT=$?
+
+    if [ "$NO_PLOT" = "false" ]; then
+      # In remote mode, sync results back to the host
+      if [ "$LOCAL_MODE" != "true" ]; then
+        echo "Syncing results from remote..."
+        mkdir -p "$RESULTS_HOST"
+        rsync -az "$REMOTE:~/$REMOTE_DIR/src/traj/results/$RESULTS_SUBDIR/" "$RESULTS_HOST/"
+      fi
+
+      # Ensure matplotlib is available on host
+      if ! python3 -c "import matplotlib" 2>/dev/null; then
+        echo "Installing matplotlib..."
+        pip3 install matplotlib numpy 2>/dev/null || pip install matplotlib numpy 2>/dev/null || {
+          echo "Warning: could not install matplotlib. Skipping plot."
+          exit $FLIGHT_EXIT
+        }
+      fi
+
+      echo "Generating plot..."
+      python3 "$SCRIPT_DIR/src/traj/plot_trajectory.py" "$RESULTS_HOST"
+    fi
+
+    exit $FLIGHT_EXIT
+    ;;
+
   restart)
     require_container
     shift
@@ -526,6 +656,7 @@ case "$1" in
     echo ""
     echo "Simulation:"
     echo "  goal [x y z]     - Send a goal point to the drone (default: 10 5 1)"
+    echo "  traj <shape>     - Fly a trajectory and plot results (figure8, circle, square, line)"
     echo "  sim [launch] [a] - Start simulation (default: single_run_in_sim.launch rviz:=false)"
     echo "  foxglove         - Start rosbridge + tunnel for Foxglove Studio"
     echo ""
@@ -555,6 +686,8 @@ case "$1" in
     echo "  $0 topics               # list all topics"
     echo "  $0 sub /drone_0_visual_slam/odom   # stream odom data"
     echo "  $0 hz /drone_0_visual_slam/odom    # check publish rate"
+    echo "  $0 traj figure8           # fly figure-8 and plot"
+    echo "  $0 traj circle --radius 4 # fly circle with custom radius"
     echo "  $0 restart              # restart sim after changes"
     echo "  $0 sim other.launch x:=1  # launch custom sim"
     echo "  $0 stop                 # stop ROS, keep container"

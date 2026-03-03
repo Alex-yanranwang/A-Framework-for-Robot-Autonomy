@@ -1,0 +1,15 @@
+## Configuration for ./run.sh
+## Copy this file to remote.conf and fill in your details:
+##   cp remote.conf.example remote.conf
+
+## Set to "true" to run locally (no SSH, no tunnels)
+## Leave empty or "false" for remote mode
+# LOCAL_MODE=true
+
+## Remote server settings (ignored in local mode)
+REMOTE_USER=yourname
+REMOTE_HOST=your.server.ip
+REMOTE_DIR=A-Framework-for-Robot-Autonomy
+
+## Docker settings
+IMAGE_NAME=a-framework

@@ -1,0 +1,4 @@
+remote.conf
+CATKIN_IGNORE
+build/
+devel/

@@ -2,6 +2,7 @@
     <!-- number of moving objects -->
     <arg name="obj_num" value="10" />
     <arg name="drone_id" value="0"/>
+    <arg name="rviz" default="true"/>
 
     <arg name="map_size_x" value="50.0"/>
     <arg name="map_size_y" value="25.0"/>
@@ -15,12 +16,12 @@
         <param name="map/z_size" value="3" />
         <param name="map/resolution" value="0.1"/>
         <param name="ObstacleShape/seed" value="1"/>
-        <param name="map/obs_num" value="100"/>
+        <param name="map/obs_num" value="20"/>
         <param name="ObstacleShape/lower_rad" value="0.5"/>
         <param name="ObstacleShape/upper_rad" value="0.7"/>
         <param name="ObstacleShape/lower_hei" value="0.0"/>
         <param name="ObstacleShape/upper_hei" value="3.0"/>
-        <param name="map/circle_num" value="100"/>
+        <param name="map/circle_num" value="20"/>
         <param name="ObstacleShape/radius_l" value="0.7"/>
         <param name="ObstacleShape/radius_h" value="0.5"/>
         <param name="ObstacleShape/z_l" value="0.7"/>
@@ -86,7 +87,7 @@
         <param name="traj_server/time_forward" value="1.0" type="double"/>
     </node>
 
-    <node name="rviz" pkg="rviz" type="rviz" args="-d $(find ego_planner)/launch/sim.rviz" required="true" />
+    <node name="rviz" pkg="rviz" type="rviz" args="-d $(find ego_planner)/launch/sim.rviz" if="$(arg rviz)" />
 
     <!-- use simulator -->
     <include file="$(find ego_planner)/launch/simulator.xml">

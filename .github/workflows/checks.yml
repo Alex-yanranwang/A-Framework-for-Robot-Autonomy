@@ -1,0 +1,14 @@
+name: Autonomy checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  noetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t autonomy-test .
+      - run: docker run --rm --network none autonomy-test

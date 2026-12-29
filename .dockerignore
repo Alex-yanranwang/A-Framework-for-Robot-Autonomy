@@ -1,0 +1,9 @@
+.git
+**/build
+**/devel
+**/__pycache__
+src/CMakeLists.txt
+*.zip
+*.bag
+src/realflight_modules/VINS-Fusion
+src/realflight_modules/realsense-ros

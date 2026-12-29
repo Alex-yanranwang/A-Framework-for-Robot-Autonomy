@@ -14,7 +14,8 @@ find_package(catkin REQUIRED COMPONENTS
   geometry_msgs
   sensor_msgs
   uav_utils
-  mavros
+  mavros_msgs
+  nav_msgs
 )
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
@@ -38,7 +39,7 @@ add_executable(px4ctrl_node
   src/input.cpp
 )
 
-add_dependencies(px4ctrl_node quadrotor_msgs)
+add_dependencies(px4ctrl_node ${catkin_EXPORTED_TARGETS})
 
 target_link_libraries(px4ctrl_node
   ${catkin_LIBRARIES}

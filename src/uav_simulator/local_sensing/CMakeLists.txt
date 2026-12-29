@@ -77,7 +77,7 @@ else(ENABLE_CUDA)
   include_directories(
     SYSTEM 
     ${catkin_INCLUDE_DIRS}
-    ${Eigen_INCLUDE_DIRS}.
+    ${EIGEN3_INCLUDE_DIRS}
   )
 
   add_executable(
@@ -90,3 +90,5 @@ else(ENABLE_CUDA)
     ${PCL_LIBRARIES}
   )
 endif(ENABLE_CUDA)
+
+add_dependencies(pcl_render_node ${catkin_EXPORTED_TARGETS})

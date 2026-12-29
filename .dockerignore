@@ -5,5 +5,5 @@
 src/CMakeLists.txt
 *.zip
 *.bag
-src/realflight_modules/VINS-Fusion
+src/realflight_modules/VINS-Fusion/support_files
 src/realflight_modules/realsense-ros

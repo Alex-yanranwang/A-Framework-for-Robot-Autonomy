@@ -25,7 +25,6 @@ sensor_msgs::PointCloud2 local_depth_pcl;
 ros::Subscriber odom_sub;
 ros::Subscriber global_map_sub, local_map_sub;
 
-ros::Timer local_sensing_timer;
 
 bool has_global_map(false);
 bool has_local_map(false);
@@ -179,7 +178,7 @@ int main(int argc, char** argv) {
 
   double sensing_duration = 1.0 / sensing_rate * 2.5;
 
-  local_sensing_timer =
+  ros::Timer local_sensing_timer =
       nh.createTimer(ros::Duration(sensing_duration), renderSensedPoints);
 
   _inv_resolution = 1.0 / _resolution;

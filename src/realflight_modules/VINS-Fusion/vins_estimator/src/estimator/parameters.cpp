@@ -8,6 +8,10 @@
  *******************************************************/
 
 #include "parameters.h"
+#include <cerrno>
+#include <cstdlib>
+#include <stdexcept>
+#include <sys/stat.h>
 
 double INIT_DEPTH;
 double MIN_PARALLAX;
@@ -108,12 +112,22 @@ void readParameters(std::string config_file)
     MIN_PARALLAX = MIN_PARALLAX / FOCAL_LENGTH;
 
     fsSettings["output_path"] >> OUTPUT_FOLDER;
+    if (OUTPUT_FOLDER.compare(0, 2, "~/") == 0)
+    {
+        const char *home = std::getenv("HOME");
+        if (!home || !*home)
+            throw std::runtime_error("Set HOME or specify an absolute output_path in the VINS config");
+        OUTPUT_FOLDER = std::string(home) + OUTPUT_FOLDER.substr(1);
+    }
+    if (OUTPUT_FOLDER.empty() ||
+        (mkdir(OUTPUT_FOLDER.c_str(), 0700) != 0 && errno != EEXIST))
+        throw std::runtime_error("Cannot create VINS output directory: " + OUTPUT_FOLDER);
     VINS_RESULT_PATH = OUTPUT_FOLDER + "/stamped_traj_estimate.txt";
 
     std::cout << "result path " << VINS_RESULT_PATH << std::endl;
     std::ofstream foutC(VINS_RESULT_PATH, std::ios::out);
     if (!foutC || foutC.bad() || foutC.fail())
-        std::cout << "VINS_RESULT_PATH not opened! Check if the path exists." << std::endl;
+        throw std::runtime_error("Cannot write VINS trajectory: " + VINS_RESULT_PATH);
     foutC.close();
 
     ESTIMATE_EXTRINSIC = fsSettings["estimate_extrinsic"];

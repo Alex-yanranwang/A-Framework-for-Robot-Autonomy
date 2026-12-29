@@ -10,38 +10,72 @@ PX4CtrlFSM::PX4CtrlFSM(Parameter_t &param_, LinearControl &controller_) : param(
 	hover_pose.setZero();
 }
 
-/* 
-        Finite State Machine
+namespace
+{
+bool fresh(const ros::Time &now, const ros::Time &stamp, double timeout)
+{
+	return !stamp.isZero() && now >= stamp && (now - stamp).toSec() < timeout;
+}
+}
 
-	      system start
-	            |
-	            |
-	            v
-	----- > MANUAL_CTRL <-----------------
-	|         ^   |    \                 |
-	|         |   |     \                |
-	|         |   |      > AUTO_TAKEOFF  |
-	|         |   |        /             |
-	|         |   |       /              |
-	|         |   |      /               |
-	|         |   v     /                |
-	|       AUTO_HOVER <                 |
-	|         ^   |  \  \                |
-	|         |   |   \  \               |
-	|         |	  |    > AUTO_LAND -------
-	|         |   |
-	|         |   v
-	-------- CMD_CTRL
+void PX4CtrlFSM::clear_events()
+{
+	rc_data.enter_hover_mode = false;
+	rc_data.enter_command_mode = false;
+	rc_data.toggle_reboot = false;
+	takeoff_land_data.triggered = false;
+}
 
-*/
+void PX4CtrlFSM::exit_offboard()
+{
+	// Never disarm on loss of feedback. Leave a pilot-selected mode alone.
+	const bool pending = state == WAIT_OFFBOARD || state == WAIT_HOVER;
+	state = MANUAL_CTRL;
+	takeoff_land.delay_trigger.first = false;
+	if (state_data.current_state.mode == "OFFBOARD" ||
+	    (pending && state_data.current_state.mode == state_data.state_before_offboard.mode))
+		toggle_offboard_mode(false);
+	clear_events();
+}
 
 void PX4CtrlFSM::process()
 {
 
 	ros::Time now_time = ros::Time::now();
+	const auto &fcu = state_data.current_state;
+	const bool rc_required = !param.takeoff_land.no_RC;
+	const bool inputs_ready = fcu.connected && !fcu.mode.empty() && fresh(now_time, state_data.rcv_stamp, 3.0) &&
+		(!rc_required || rc_is_received(now_time)) && odom_is_received(now_time) &&
+		imu_is_received(now_time) && odom_data.p.allFinite() && odom_data.v.allFinite() &&
+		imu_data.a.allFinite() && std::abs(imu_data.q.norm() - 1.0) < 0.1 &&
+		std::abs(odom_data.q.norm() - 1.0) < 0.1;
+	if (!inputs_ready || (state != MANUAL_CTRL && !rc_data.is_hover_mode))
+	{
+		if (state != MANUAL_CTRL)
+		{
+			ROS_ERROR("Leaving offboard control: pilot override or stale/invalid feedback");
+			exit_offboard();
+		}
+		clear_events();
+		return;
+	}
+	// Do not keep feeding an unconfirmed mode after a failed exit.
+	if (state == MANUAL_CTRL && fcu.mode == "OFFBOARD")
+	{
+		clear_events();
+		return;
+	}
+	if (state != MANUAL_CTRL && state != WAIT_HOVER && state != WAIT_OFFBOARD &&
+	    (fcu.mode != "OFFBOARD" || (state != WAIT_ARM && !fcu.armed)))
+	{
+		ROS_WARN("FCU left offboard control or disarmed");
+		exit_offboard();
+		return;
+	}
+
 	Controller_Output_t u;
 	Desired_State_t des(odom_data);
-	bool rotor_low_speed_during_land = false;
+	bool idle_motors = false;
 
 	// STEP1: state machine runs
 	switch (state)
@@ -66,73 +100,32 @@ void PX4CtrlFSM::process()
 				break;
 			}
 
-			state = AUTO_HOVER;
-			controller.resetThrustMapping();
-			set_hov_with_odom();
-			toggle_offboard_mode(true);
-
-			ROS_INFO("\033[32m[px4ctrl] MANUAL_CTRL(L1) --> AUTO_HOVER(L2)\033[32m");
+			if (fcu.armed && toggle_offboard_mode(true))
+			{
+				controller.resetThrustMapping();
+				request_time = now_time;
+				state = WAIT_HOVER;
+			}
 		}
-		else if (param.takeoff_land.enable && takeoff_land_data.triggered && takeoff_land_data.takeoff_land_cmd == quadrotor_msgs::TakeoffLand::TAKEOFF) // Try to jump to AUTO_TAKEOFF
+		else if (param.takeoff_land.enable && takeoff_land_data.triggered &&
+		         takeoff_land_data.takeoff_land_cmd == quadrotor_msgs::TakeoffLand::TAKEOFF)
 		{
-			if (!odom_is_received(now_time))
+			if (cmd_is_received(now_time) || odom_data.v.norm() > 0.1 || !get_landed() ||
+			    (rc_required && (!rc_data.is_hover_mode || !rc_data.is_command_mode || !rc_data.check_centered())) ||
+			    (!param.takeoff_land.enable_auto_arm && !fcu.armed))
 			{
-				ROS_ERROR("[px4ctrl] Reject AUTO_TAKEOFF. No odom!");
+				ROS_ERROR("Takeoff rejected: check landing state, velocity, RC, commands and arming policy");
 				break;
 			}
-			if (cmd_is_received(now_time))
-			{
-				ROS_ERROR("[px4ctrl] Reject AUTO_TAKEOFF. You are sending commands before toggling into AUTO_TAKEOFF, which is not allowed. Stop sending commands now!");
+			if (!toggle_offboard_mode(true))
 				break;
-			}
-			if (odom_data.v.norm() > 0.1)
-			{
-				ROS_ERROR("[px4ctrl] Reject AUTO_TAKEOFF. Odom_Vel=%fm/s, non-static takeoff is not allowed!", odom_data.v.norm());
-				break;
-			}
-			if (!get_landed())
-			{
-				ROS_ERROR("[px4ctrl] Reject AUTO_TAKEOFF. land detector says that the drone is not landed now!");
-				break;
-			}
-			if (rc_is_received(now_time)) // Check this only if RC is connected.
-			{
-				if (!rc_data.is_hover_mode || !rc_data.is_command_mode || !rc_data.check_centered())
-				{
-					ROS_ERROR("[px4ctrl] Reject AUTO_TAKEOFF. If you have your RC connected, keep its switches at \"auto hover\" and \"command control\" states, and all sticks at the center, then takeoff again.");
-					while (ros::ok())
-					{
-						ros::Duration(0.01).sleep();
-						ros::spinOnce();
-						if (rc_data.is_hover_mode && rc_data.is_command_mode && rc_data.check_centered())
-						{
-							ROS_INFO("\033[32m[px4ctrl] OK, you can takeoff again.\033[32m");
-							break;
-						}
-					}
-					break;
-				}
-			}
-
-			state = AUTO_TAKEOFF;
 			controller.resetThrustMapping();
-			set_start_pose_for_takeoff_land(odom_data);
-			toggle_offboard_mode(true);				  // toggle on offboard before arm
-			for (int i = 0; i < 10 && ros::ok(); ++i) // wait for 0.1 seconds to allow mode change by FMU // mark
-			{
-				ros::Duration(0.01).sleep();
-				ros::spinOnce();
-			}
-			if (param.takeoff_land.enable_auto_arm)
-			{
-				toggle_arm_disarm(true);
-			}
-			takeoff_land.toggle_takeoff_land_time = now_time;
-
-			ROS_INFO("\033[32m[px4ctrl] MANUAL_CTRL(L1) --> AUTO_TAKEOFF\033[32m");
+			request_time = now_time;
+			state = WAIT_OFFBOARD;
+			idle_motors = true;
 		}
 
-		if (rc_data.toggle_reboot) // Try to reboot. EKF2 based PX4 FCU requires reboot when its state estimator goes wrong.
+		if (state == MANUAL_CTRL && rc_data.toggle_reboot) // Try to reboot. EKF2 based PX4 FCU requires reboot when its state estimator goes wrong.
 		{
 			if (state_data.current_state.armed)
 			{
@@ -145,16 +138,56 @@ void PX4CtrlFSM::process()
 		break;
 	}
 
+	case WAIT_HOVER:
+	case WAIT_OFFBOARD:
+	case WAIT_ARM:
+	{
+		// mode_sent only confirms transmission. Keep publishing while waiting
+		// for a new state message instead of sleeping inside the control loop.
+		const bool takeoff = state != WAIT_HOVER;
+		if (!fresh(now_time, request_time, 3.0) || cmd_is_received(now_time) ||
+		    (takeoff && (odom_data.v.norm() > 0.1 || !get_landed() ||
+		      (rc_required && (!rc_data.is_command_mode || !rc_data.check_centered())))))
+		{
+			ROS_ERROR("Offboard transition cancelled or timed out");
+			exit_offboard();
+			return;
+		}
+		idle_motors = takeoff;
+		if (state_data.rcv_stamp <= request_time || fcu.mode != "OFFBOARD")
+			break;
+		if (state == WAIT_HOVER)
+		{
+			if (!fcu.armed)
+			{
+				exit_offboard();
+				return;
+			}
+			set_hov_with_odom();
+			state = AUTO_HOVER;
+		}
+		else if (fcu.armed)
+		{
+			set_start_pose_for_takeoff_land(odom_data);
+			state = AUTO_TAKEOFF;
+			ROS_INFO("FCU confirmed OFFBOARD and armed. Starting takeoff sequence.");
+		}
+		else if (state == WAIT_OFFBOARD)
+		{
+			if (!param.takeoff_land.enable_auto_arm || !toggle_arm_disarm(true))
+			{
+				exit_offboard();
+				return;
+			}
+			request_time = now_time;
+			state = WAIT_ARM;
+		}
+		break;
+	}
+
 	case AUTO_HOVER:
 	{
-		if (!rc_data.is_hover_mode || !odom_is_received(now_time))
-		{
-			state = MANUAL_CTRL;
-			toggle_offboard_mode(false);
-
-			ROS_WARN("[px4ctrl] AUTO_HOVER(L2) --> MANUAL_CTRL(L1)");
-		}
-		else if (rc_data.is_command_mode && cmd_is_received(now_time))
+		if (rc_data.is_command_mode && cmd_is_received(now_time))
 		{
 			if (state_data.current_state.mode == "OFFBOARD")
 			{
@@ -191,14 +224,7 @@ void PX4CtrlFSM::process()
 
 	case CMD_CTRL:
 	{
-		if (!rc_data.is_hover_mode || !odom_is_received(now_time))
-		{
-			state = MANUAL_CTRL;
-			toggle_offboard_mode(false);
-
-			ROS_WARN("[px4ctrl] From CMD_CTRL(L3) to MANUAL_CTRL(L1)!");
-		}
-		else if (!rc_data.is_command_mode || !cmd_is_received(now_time))
+		if (!rc_data.is_command_mode || !cmd_is_received(now_time))
 		{
 			state = AUTO_HOVER;
 			set_hov_with_odom();
@@ -222,6 +248,12 @@ void PX4CtrlFSM::process()
 
 	case AUTO_TAKEOFF:
 	{
+		if (rc_required && (!rc_data.is_command_mode || !rc_data.check_centered()))
+		{
+			ROS_WARN("Takeoff interrupted by RC");
+			exit_offboard();
+			return;
+		}
 		if ((now_time - takeoff_land.toggle_takeoff_land_time).toSec() < AutoTakeoffLand_t::MOTORS_SPEEDUP_TIME) // Wait for several seconds to warn prople.
 		{
 			des = get_rotor_speed_up_des(now_time);
@@ -245,14 +277,7 @@ void PX4CtrlFSM::process()
 
 	case AUTO_LAND:
 	{
-		if (!rc_data.is_hover_mode || !odom_is_received(now_time))
-		{
-			state = MANUAL_CTRL;
-			toggle_offboard_mode(false);
-
-			ROS_WARN("[px4ctrl] From AUTO_LAND to MANUAL_CTRL(L1)!");
-		}
-		else if (!rc_data.is_command_mode)
+		if (!rc_data.is_command_mode)
 		{
 			state = AUTO_HOVER;
 			set_hov_with_odom();
@@ -265,12 +290,12 @@ void PX4CtrlFSM::process()
 		}
 		else
 		{
-			rotor_low_speed_during_land = true;
+			idle_motors = true;
 
 			static bool print_once_flag = true;
 			if (print_once_flag)
 			{
-				ROS_INFO("\033[32m[px4ctrl] Wait for abount 10s to let the drone arm.\033[32m");
+				ROS_INFO("\033[32m[px4ctrl] Waiting for ground confirmation before disarming.\033[32m");
 				print_once_flag = false;
 			}
 
@@ -308,7 +333,7 @@ void PX4CtrlFSM::process()
 	}
 
 	// STEP3: solve and update new control commands
-	if (rotor_low_speed_during_land) // used at the start of auto takeoff
+	if (idle_motors)
 	{
 		motors_idling(imu_data, u);
 	}
@@ -334,11 +359,7 @@ void PX4CtrlFSM::process()
 	// cout << takeoff_land.landed << " ";
 	// fflush(stdout);
 
-	// STEP6: Clear flags beyound their lifetime
-	rc_data.enter_hover_mode = false;
-	rc_data.enter_command_mode = false;
-	rc_data.toggle_reboot = false;
-	takeoff_land_data.triggered = false;
+	clear_events();
 }
 
 void PX4CtrlFSM::motors_idling(const Imu_Data_t &imu, Controller_Output_t &u)
@@ -351,7 +372,7 @@ void PX4CtrlFSM::motors_idling(const Imu_Data_t &imu, Controller_Output_t &u)
 void PX4CtrlFSM::land_detector(const State_t state, const Desired_State_t &des, const Odom_Data_t &odom)
 {
 	static State_t last_state = State_t::MANUAL_CTRL;
-	if (last_state == State_t::MANUAL_CTRL && (state == State_t::AUTO_HOVER || state == State_t::AUTO_TAKEOFF))
+	if ((state == AUTO_TAKEOFF || state == AUTO_HOVER) && last_state != state)
 	{
 		takeoff_land.landed = false; // Always holds
 	}
@@ -503,27 +524,27 @@ void PX4CtrlFSM::set_start_pose_for_takeoff_land(const Odom_Data_t &odom)
 
 bool PX4CtrlFSM::rc_is_received(const ros::Time &now_time)
 {
-	return (now_time - rc_data.rcv_stamp).toSec() < param.msg_timeout.rc;
+	return fresh(now_time, rc_data.rcv_stamp, param.msg_timeout.rc);
 }
 
 bool PX4CtrlFSM::cmd_is_received(const ros::Time &now_time)
 {
-	return (now_time - cmd_data.rcv_stamp).toSec() < param.msg_timeout.cmd;
+	return fresh(now_time, cmd_data.rcv_stamp, param.msg_timeout.cmd);
 }
 
 bool PX4CtrlFSM::odom_is_received(const ros::Time &now_time)
 {
-	return (now_time - odom_data.rcv_stamp).toSec() < param.msg_timeout.odom;
+	return fresh(now_time, odom_data.rcv_stamp, param.msg_timeout.odom);
 }
 
 bool PX4CtrlFSM::imu_is_received(const ros::Time &now_time)
 {
-	return (now_time - imu_data.rcv_stamp).toSec() < param.msg_timeout.imu;
+	return fresh(now_time, imu_data.rcv_stamp, param.msg_timeout.imu);
 }
 
 bool PX4CtrlFSM::bat_is_received(const ros::Time &now_time)
 {
-	return (now_time - bat_data.rcv_stamp).toSec() < param.msg_timeout.bat;
+	return fresh(now_time, bat_data.rcv_stamp, param.msg_timeout.bat);
 }
 
 bool PX4CtrlFSM::recv_new_odom()

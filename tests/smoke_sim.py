@@ -46,16 +46,14 @@ def check():
     print("Received map, simulated odometry, B-spline and position command.")
 
 
-if __name__ == "__main__":
+def run_isolated(args, test):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     os.environ.pop("ROS_HOSTNAME", None)
     os.environ.pop("ROS_NAMESPACE", None)
     os.environ.update(ROS_MASTER_URI=f"http://127.0.0.1:{port}", ROS_IP="127.0.0.1")
-    launch = subprocess.Popen(["roslaunch", "-p", str(port), "ego_planner",
-                               "single_run_in_sim.launch", "rviz:=false", "seed:=1"],
-                              start_new_session=True)
+    launch = subprocess.Popen(["roslaunch", "-p", str(port)] + args, start_new_session=True)
     try:
         for _ in range(100):
             if launch.poll() is not None:
@@ -67,7 +65,7 @@ if __name__ == "__main__":
                 time.sleep(0.1)
         else:
             raise RuntimeError("ROS master did not start")
-        check()
+        test()
     finally:
         if launch.poll() is None:
             launch.send_signal(signal.SIGINT)
@@ -76,3 +74,7 @@ if __name__ == "__main__":
             except subprocess.TimeoutExpired:
                 os.killpg(launch.pid, signal.SIGKILL)
                 launch.wait()
+
+
+if __name__ == "__main__":
+    run_isolated(["ego_planner", "single_run_in_sim.launch", "rviz:=false", "seed:=1"], check)

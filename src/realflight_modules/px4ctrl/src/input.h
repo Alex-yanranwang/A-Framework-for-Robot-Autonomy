@@ -43,7 +43,6 @@ public:
   static constexpr double DEAD_ZONE = 0.25;
 
   RC_Data_t();
-  void check_validity();
   bool check_centered();
   void feed(mavros_msgs::RCInConstPtr pMsg);
   bool is_received(const ros::Time &now_time);
@@ -83,6 +82,7 @@ public:
 class State_Data_t
 {
 public:
+  ros::Time rcv_stamp;
   mavros_msgs::State current_state;
   mavros_msgs::State state_before_offboard;
 

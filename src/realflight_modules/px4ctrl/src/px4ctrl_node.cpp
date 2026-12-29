@@ -19,7 +19,11 @@ int main(int argc, char *argv[])
     Parameter_t param;
     param.config_from_ros_handle(nh);
 
-    // Controller controller(param);
+    if (param.use_bodyrate_ctrl)
+    {
+        ROS_FATAL("LinearControl produces attitude targets only. Body-rate control is unsupported.");
+        return 1;
+    }
     LinearControl controller(param);
     PX4CtrlFSM fsm(param, controller);
 

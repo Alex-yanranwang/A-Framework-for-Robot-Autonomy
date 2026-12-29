@@ -1,0 +1,12 @@
+<launch>
+  <arg name="fcu_port" default="/dev/ttyACM0"/>
+  <arg name="baud" default="57600"/>
+  <arg name="config" default="$(find vins)/../config/sysal-robot.yaml"/>
+  <include file="$(find realsense2_camera)/launch/rs_camera.launch"/>
+  <include file="$(find mavros)/launch/px4.launch">
+    <arg name="fcu_url" value="$(arg fcu_port):$(arg baud)"/>
+  </include>
+  <include file="$(find vins)/launch/fast_drone_250.launch">
+    <arg name="config" value="$(arg config)"/>
+  </include>
+</launch>

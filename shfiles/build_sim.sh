@@ -10,4 +10,7 @@ packages="cmake_utils;quadrotor_msgs;pose_utils;traj_utils;plan_env;path_searchi
 if [[ "$WITH_PX4CTRL" == 1 ]]; then
     packages+=";uav_utils;px4ctrl"
 fi
+if [[ "$WITH_VINS" == 1 ]]; then
+    packages+=";camera_models;vins"
+fi
 catkin_make -j"${JOBS:-2}" -DCATKIN_WHITELIST_PACKAGES="$packages" -DCMAKE_BUILD_TYPE=Release "$@"

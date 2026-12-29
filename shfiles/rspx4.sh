@@ -1,5 +1,9 @@
-sudo chmod 777 /dev/ttyACM0 & sleep 2;
-roslaunch realsense2_camera rs_camera.launch & sleep 10;
-roslaunch mavros px4.launch & sleep 10;
-roslaunch vins fast_drone_250.launch
-wait;
+#!/usr/bin/env sh
+# Launch sensors and odometry only. ROS launch manages all child processes.
+set -eu
+port=${FCU_PORT:-/dev/ttyACM0}
+if [ ! -c "$port" ] || [ ! -r "$port" ] || [ ! -w "$port" ]; then
+    echo "Check FCU_PORT and serial device permissions for $port (group or udev rule)." >&2
+    exit 1
+fi
+exec roslaunch "$(dirname "$0")/rspx4.launch" "fcu_port:=$port" "$@"

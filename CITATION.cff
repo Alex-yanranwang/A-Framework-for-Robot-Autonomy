@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "Please include the Git commit and cite the methods used in your experiments. See docs/references.bib."
+title: "A Framework for Robot Autonomy"
+type: software
+authors:
+  - name: "A Framework for Robot Autonomy contributors"
+repository-code: "https://github.com/Alex-yanranwang/A-Framework-for-Robot-Autonomy"
+keywords:
+  - robotics
+  - quadrotor
+  - trajectory planning
+  - visual-inertial odometry
+  - ROS

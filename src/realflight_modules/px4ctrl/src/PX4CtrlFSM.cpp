@@ -32,7 +32,8 @@ void PX4CtrlFSM::exit_offboard()
 	const bool pending = state == WAIT_OFFBOARD || state == WAIT_HOVER;
 	state = MANUAL_CTRL;
 	takeoff_land.delay_trigger.first = false;
-	if (state_data.current_state.mode == "OFFBOARD" || pending)
+	if (state_data.current_state.mode == "OFFBOARD" ||
+	    (pending && state_data.current_state.mode == state_data.state_before_offboard.mode))
 		toggle_offboard_mode(false);
 	clear_events();
 }
@@ -43,7 +44,7 @@ void PX4CtrlFSM::process()
 	ros::Time now_time = ros::Time::now();
 	const auto &fcu = state_data.current_state;
 	const bool rc_required = !param.takeoff_land.no_RC;
-	const bool inputs_ready = fcu.connected && fresh(now_time, state_data.rcv_stamp, 3.0) &&
+	const bool inputs_ready = fcu.connected && !fcu.mode.empty() && fresh(now_time, state_data.rcv_stamp, 3.0) &&
 		(!rc_required || rc_is_received(now_time)) && odom_is_received(now_time) &&
 		imu_is_received(now_time) && odom_data.p.allFinite() && odom_data.v.allFinite() &&
 		imu_data.a.allFinite() && std::abs(imu_data.q.norm() - 1.0) < 0.1 &&
@@ -74,7 +75,7 @@ void PX4CtrlFSM::process()
 
 	Controller_Output_t u;
 	Desired_State_t des(odom_data);
-	bool rotor_low_speed_during_land = false;
+	bool idle_motors = false;
 
 	// STEP1: state machine runs
 	switch (state)
@@ -121,7 +122,7 @@ void PX4CtrlFSM::process()
 			controller.resetThrustMapping();
 			request_time = now_time;
 			state = WAIT_OFFBOARD;
-			rotor_low_speed_during_land = true;
+			idle_motors = true;
 		}
 
 		if (state == MANUAL_CTRL && rc_data.toggle_reboot) // Try to reboot. EKF2 based PX4 FCU requires reboot when its state estimator goes wrong.
@@ -152,7 +153,7 @@ void PX4CtrlFSM::process()
 			exit_offboard();
 			return;
 		}
-		rotor_low_speed_during_land = takeoff;
+		idle_motors = takeoff;
 		if (state_data.rcv_stamp <= request_time || fcu.mode != "OFFBOARD")
 			break;
 		if (state == WAIT_HOVER)
@@ -289,7 +290,7 @@ void PX4CtrlFSM::process()
 		}
 		else
 		{
-			rotor_low_speed_during_land = true;
+			idle_motors = true;
 
 			static bool print_once_flag = true;
 			if (print_once_flag)
@@ -332,7 +333,7 @@ void PX4CtrlFSM::process()
 	}
 
 	// STEP3: solve and update new control commands
-	if (rotor_low_speed_during_land) // used at the start of auto takeoff
+	if (idle_motors)
 	{
 		motors_idling(imu_data, u);
 	}

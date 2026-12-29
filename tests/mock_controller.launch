@@ -1,0 +1,20 @@
+<launch>
+  <!-- This test has no MAVROS node. All inputs, outputs and services stay in /mock. -->
+  <group ns="mock">
+    <node pkg="px4ctrl" type="px4ctrl_node" name="controller" required="true" output="screen">
+      <rosparam command="load" file="$(find px4ctrl)/config/ctrl_param_fpv.yaml"/>
+      <param name="auto_takeoff_land/enable_auto_arm" value="true"/>
+      <remap from="/mavros/state" to="/mock/state"/>
+      <remap from="/mavros/extended_state" to="/mock/extended"/>
+      <remap from="/mavros/imu/data" to="/mock/imu"/>
+      <remap from="/mavros/rc/in" to="/mock/rc"/>
+      <remap from="/mavros/battery" to="/mock/battery"/>
+      <remap from="/mavros/setpoint_raw/attitude" to="/mock/attitude"/>
+      <remap from="/mavros/set_mode" to="/mock/mode"/>
+      <remap from="/mavros/cmd/arming" to="/mock/arm"/>
+      <remap from="/mavros/cmd/command" to="/mock/command"/>
+      <remap from="/traj_start_trigger" to="/mock/trigger"/>
+      <remap from="/debugPx4ctrl" to="/mock/debug"/>
+    </node>
+  </group>
+</launch>

@@ -15,4 +15,4 @@ COPY shfiles/build_sim.sh shfiles/
 RUN source /opt/ros/noetic/setup.bash && WITH_PX4CTRL=1 WITH_VINS=1 bash shfiles/build_sim.sh
 COPY tests tests
 RUN source devel/setup.bash && bash tests/check_inputs.sh
-CMD ["bash", "-c", "source devel/setup.bash && python3 tests/smoke_vins.py && python3 tests/smoke_sim.py"]
+CMD ["bash", "-c", "source devel/setup.bash && python3 tests/mock_controller.py && python3 tests/smoke_vins.py && python3 tests/smoke_sim.py"]

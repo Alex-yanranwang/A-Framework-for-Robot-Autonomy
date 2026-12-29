@@ -21,6 +21,22 @@ RC_Data_t::RC_Data_t()
 
 void RC_Data_t::feed(mavros_msgs::RCInConstPtr pMsg)
 {
+    // Validate the channels we consume before updating freshness or switch edges.
+    bool valid = pMsg->channels.size() >= 8;
+    if (valid)
+    {
+        for (int i : {0, 1, 2, 3, 4, 5, 7})
+            valid = valid && pMsg->channels[i] >= 800 && pMsg->channels[i] <= 2200;
+    }
+    if (!valid)
+    {
+        rcv_stamp = ros::Time(0);
+        is_hover_mode = is_command_mode = false;
+        enter_hover_mode = enter_command_mode = toggle_reboot = false;
+        have_init_last_mode = have_init_last_gear = have_init_last_reboot_cmd = false;
+        ROS_ERROR_THROTTLE(1.0, "Invalid RC frame");
+        return;
+    }
     msg = *pMsg;
     rcv_stamp = ros::Time::now();
 
@@ -38,8 +54,6 @@ void RC_Data_t::feed(mavros_msgs::RCInConstPtr pMsg)
     mode = ((double)msg.channels[4] - 1000.0) / 1000.0;
     gear = ((double)msg.channels[5] - 1000.0) / 1000.0;
     reboot_cmd = ((double)msg.channels[7] - 1000.0) / 1000.0;
-
-    check_validity();
 
     if (!have_init_last_mode)
     {
@@ -98,27 +112,19 @@ void RC_Data_t::feed(mavros_msgs::RCInConstPtr pMsg)
     last_reboot_cmd = reboot_cmd;
 }
 
-void RC_Data_t::check_validity()
-{
-    if (mode >= -1.1 && mode <= 1.1 && gear >= -1.1 && gear <= 1.1 && reboot_cmd >= -1.1 && reboot_cmd <= 1.1)
-    {
-        // pass
-    }
-    else
-    {
-        ROS_ERROR("RC data validity check fail. mode=%f, gear=%f, reboot_cmd=%f", mode, gear, reboot_cmd);
-    }
-}
-
 bool RC_Data_t::check_centered()
 {
-    bool centered = abs(ch[0]) < 1e-5 && abs(ch[0]) < 1e-5 && abs(ch[0]) < 1e-5 && abs(ch[0]) < 1e-5;
-    return centered;
+    for (double stick : ch)
+        if (!(std::abs(stick) < 1e-5))
+            return false;
+    return true;
 }
 
 Odom_Data_t::Odom_Data_t()
 {
     rcv_stamp = ros::Time(0);
+    p.setZero();
+    v.setZero();
     q.setIdentity();
     recv_new_msg = false;
 };
@@ -207,6 +213,7 @@ void State_Data_t::feed(mavros_msgs::StateConstPtr pMsg)
 {
 
     current_state = *pMsg;
+    rcv_stamp = ros::Time::now();
 }
 
 ExtendedState_Data_t::ExtendedState_Data_t()

@@ -58,6 +58,9 @@ public:
 		MANUAL_CTRL = 1, // px4ctrl is deactived. FCU is controled by the remote controller only
 		AUTO_HOVER, // px4ctrl is actived, it will keep the drone hover from odom measurments while waiting for commands from PositionCommand topic.
 		CMD_CTRL,	// px4ctrl is actived, and controling the drone.
+		WAIT_HOVER,
+		WAIT_OFFBOARD,
+		WAIT_ARM,
 		AUTO_TAKEOFF,
 		AUTO_LAND
 	};
@@ -76,6 +79,9 @@ public:
 private:
 	State_t state; // Should only be changed in PX4CtrlFSM::process() function!
 	AutoTakeoffLand_t takeoff_land;
+	ros::Time request_time;
+	void exit_offboard();
+	void clear_events();
 
 	// ---- control related ----
 	Desired_State_t get_hover_des();

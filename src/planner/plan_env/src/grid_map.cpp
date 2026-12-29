@@ -1,4 +1,6 @@
 #include "plan_env/grid_map.h"
+#include <plan_env/depth_sampling.h>
+#include <stdexcept>
 
 // #define current_img_ md_.depth_image_[image_cnt_ & 1]
 // #define last_img_ md_.depth_image_[!(image_cnt_ & 1)]
@@ -89,8 +91,11 @@ void GridMap::initMap(ros::NodeHandle &nh)
 
   md_.raycast_num_ = 0;
 
-  md_.proj_points_.resize(640 * 480 / mp_.skip_pixel_ / mp_.skip_pixel_);
-  md_.proj_points_cnt = 0;
+  if (mp_.skip_pixel_ <= 0 || !(mp_.k_depth_scaling_factor_ > 0.0) ||
+      !(mp_.fx_ > 0.0 && mp_.fy_ > 0.0 && mp_.max_ray_length_ > 0.0) ||
+      (mp_.use_depth_filter_ && (mp_.depth_filter_margin_ < 0 ||
+       !(mp_.depth_filter_maxdist_ > mp_.depth_filter_mindist_ && mp_.depth_filter_mindist_ >= 0.0))))
+    throw std::invalid_argument("Invalid depth sampling parameters");
 
   md_.cam2body_ << 0.0, 0.0, 1.0, 0.0,
       -1.0, 0.0, 0.0, 0.0,
@@ -146,7 +151,6 @@ void GridMap::initMap(ros::NodeHandle &nh)
   md_.max_fuse_time_ = 0.0;
 
   md_.flag_depth_odom_timeout_ = false;
-  md_.flag_use_depth_fusion = false;
 
   // rand_noise_ = uniform_real_distribution<double>(-0.2, 0.2);
   // rand_noise2_ = normal_distribution<double>(0, 0.2);
@@ -208,132 +212,31 @@ int GridMap::setCacheOccupancy(Eigen::Vector3d pos, int occ)
 
 void GridMap::projectDepthImage()
 {
-  // md_.proj_points_.clear();
-  md_.proj_points_cnt = 0;
-
-  uint16_t *row_ptr;
-  // int cols = current_img_.cols, rows = current_img_.rows;
-  int cols = md_.depth_image_.cols;
-  int rows = md_.depth_image_.rows;
-  int skip_pix = mp_.skip_pixel_;
-
-  double depth;
-
-  Eigen::Matrix3d camera_r = md_.camera_r_m_;
-
-  if (!mp_.use_depth_filter_)
+  md_.proj_points_.clear();
+  const cv::Mat &image = md_.depth_image_;
+  if (image.type() != CV_16UC1 || !md_.camera_pos_.allFinite() || !md_.camera_r_m_.allFinite())
   {
-    for (int v = 0; v < rows; v+=skip_pix)
-    {
-      row_ptr = md_.depth_image_.ptr<uint16_t>(v);
-
-      for (int u = 0; u < cols; u+=skip_pix)
-      {
-
-        Eigen::Vector3d proj_pt;
-        depth = (*row_ptr++) / mp_.k_depth_scaling_factor_;
-        proj_pt(0) = (u - mp_.cx_) * depth / mp_.fx_;
-        proj_pt(1) = (v - mp_.cy_) * depth / mp_.fy_;
-        proj_pt(2) = depth;
-
-        proj_pt = camera_r * proj_pt + md_.camera_pos_;
-
-        if (u == 320 && v == 240)
-          std::cout << "depth: " << depth << std::endl;
-        md_.proj_points_[md_.proj_points_cnt++] = proj_pt;
-      }
-    }
+    ROS_ERROR_THROTTLE(1.0, "Invalid depth image or camera pose");
+    return;
   }
-  /* use depth filter */
-  else
+  const plan_env::DepthSampling sampling{
+      mp_.skip_pixel_, mp_.use_depth_filter_ ? mp_.depth_filter_margin_ : 0,
+      mp_.k_depth_scaling_factor_, mp_.use_depth_filter_, mp_.depth_filter_mindist_,
+      mp_.depth_filter_maxdist_, mp_.max_ray_length_};
+
+  for (int v = sampling.margin; v < image.rows - sampling.margin; v += sampling.step)
   {
-
-    if (!md_.has_first_depth_)
-      md_.has_first_depth_ = true;
-    else
-    {
-      Eigen::Vector3d pt_cur, pt_world, pt_reproj;
-
-      Eigen::Matrix3d last_camera_r_inv;
-      last_camera_r_inv = md_.last_camera_r_m_.inverse();
-      const double inv_factor = 1.0 / mp_.k_depth_scaling_factor_;
-
-      for (int v = mp_.depth_filter_margin_; v < rows - mp_.depth_filter_margin_; v += mp_.skip_pixel_)
-      {
-        row_ptr = md_.depth_image_.ptr<uint16_t>(v) + mp_.depth_filter_margin_;
-
-        for (int u = mp_.depth_filter_margin_; u < cols - mp_.depth_filter_margin_;
-             u += mp_.skip_pixel_)
-        {
-
-          depth = (*row_ptr) * inv_factor;
-          row_ptr = row_ptr + mp_.skip_pixel_;
-
-          // filter depth
-          // depth += rand_noise_(eng_);
-          // if (depth > 0.01) depth += rand_noise2_(eng_);
-
-          if (*row_ptr == 0)
-          {
-            depth = mp_.max_ray_length_ + 0.1;
-          }
-          else if (depth < mp_.depth_filter_mindist_)
-          {
-            continue;
-          }
-          else if (depth > mp_.depth_filter_maxdist_)
-          {
-            depth = mp_.max_ray_length_ + 0.1;
-          }
-
-          // project to world frame
-          pt_cur(0) = (u - mp_.cx_) * depth / mp_.fx_;
-          pt_cur(1) = (v - mp_.cy_) * depth / mp_.fy_;
-          pt_cur(2) = depth;
-
-          pt_world = camera_r * pt_cur + md_.camera_pos_;
-          // if (!isInMap(pt_world)) {
-          //   pt_world = closetPointInMap(pt_world, md_.camera_pos_);
-          // }
-
-          md_.proj_points_[md_.proj_points_cnt++] = pt_world;
-
-          // check consistency with last image, disabled...
-          if (false)
-          {
-            pt_reproj = last_camera_r_inv * (pt_world - md_.last_camera_pos_);
-            double uu = pt_reproj.x() * mp_.fx_ / pt_reproj.z() + mp_.cx_;
-            double vv = pt_reproj.y() * mp_.fy_ / pt_reproj.z() + mp_.cy_;
-
-            if (uu >= 0 && uu < cols && vv >= 0 && vv < rows)
-            {
-              if (fabs(md_.last_depth_image_.at<uint16_t>((int)vv, (int)uu) * inv_factor -
-                       pt_reproj.z()) < mp_.depth_filter_tolerance_)
-              {
-                md_.proj_points_[md_.proj_points_cnt++] = pt_world;
-              }
-            }
-            else
-            {
-              md_.proj_points_[md_.proj_points_cnt++] = pt_world;
-            }
-          }
-        }
-      }
-    }
+    sampling.sampleRow(image.ptr<uint16_t>(v), image.cols, [&](int u, double depth) {
+      const Eigen::Vector3d camera_point((u - mp_.cx_) * depth / mp_.fx_,
+                                         (v - mp_.cy_) * depth / mp_.fy_, depth);
+      md_.proj_points_.push_back(md_.camera_r_m_ * camera_point + md_.camera_pos_);
+    });
   }
-
-  /* maintain camera pose for consistency check */
-
-  md_.last_camera_pos_ = md_.camera_pos_;
-  md_.last_camera_r_m_ = md_.camera_r_m_;
-  md_.last_depth_image_ = md_.depth_image_;
 }
 
 void GridMap::raycastProcess()
 {
-  // if (md_.proj_points_.size() == 0)
-  if (md_.proj_points_cnt == 0)
+  if (md_.proj_points_.empty())
     return;
 
   ros::Time t1, t2;
@@ -356,7 +259,7 @@ void GridMap::raycastProcess()
   Eigen::Vector3d half = Eigen::Vector3d(0.5, 0.5, 0.5);
   Eigen::Vector3d ray_pt, pt_w;
 
-  for (int i = 0; i < md_.proj_points_cnt; ++i)
+  for (size_t i = 0; i < md_.proj_points_.size(); ++i)
   {
     pt_w = md_.proj_points_[i];
 
@@ -648,45 +551,27 @@ void GridMap::visCallback(const ros::TimerEvent & /*event*/)
 
 void GridMap::updateOccupancyCallback(const ros::TimerEvent & /*event*/)
 {
-  if (md_.last_occ_update_time_.toSec() < 1.0 ) md_.last_occ_update_time_ = ros::Time::now();
-  
-  if (!md_.occ_need_update_)
+  if (md_.occ_need_update_)
   {
-    if ( md_.flag_use_depth_fusion && (ros::Time::now() - md_.last_occ_update_time_).toSec() > mp_.odom_depth_timeout_ )
+    projectDepthImage();
+    md_.occ_need_update_ = false;
+    if (!md_.proj_points_.empty())
     {
-      ROS_ERROR("odom or depth lost! ros::Time::now()=%f, md_.last_occ_update_time_=%f, mp_.odom_depth_timeout_=%f", 
-        ros::Time::now().toSec(), md_.last_occ_update_time_.toSec(), mp_.odom_depth_timeout_);
-      md_.flag_depth_odom_timeout_ = true;
+      raycastProcess();
+      md_.has_first_depth_ = true;
+      md_.last_occ_update_time_ = ros::Time::now();
     }
-    return;
   }
-  md_.last_occ_update_time_ = ros::Time::now();
-
-  /* update occupancy */
-  // ros::Time t1, t2, t3, t4;
-  // t1 = ros::Time::now();
-
-  projectDepthImage();
-  // t2 = ros::Time::now();
-  raycastProcess();
-  // t3 = ros::Time::now();
+  if (md_.has_first_depth_ &&
+      (ros::Time::now() - md_.last_occ_update_time_).toSec() > mp_.odom_depth_timeout_)
+  {
+    ROS_ERROR_THROTTLE(1.0, "Depth/odometry fusion timed out. Restart planner after checking sensors.");
+    md_.flag_depth_odom_timeout_ = true;
+  }
 
   if (md_.local_updated_)
     clearAndInflateLocalMap();
 
-  // t4 = ros::Time::now();
-
-  // cout << setprecision(7);
-  // cout << "t2=" << (t2-t1).toSec() << " t3=" << (t3-t2).toSec() << " t4=" << (t4-t3).toSec() << endl;;
-
-  // md_.fuse_time_ += (t2 - t1).toSec();
-  // md_.max_fuse_time_ = max(md_.max_fuse_time_, (t2 - t1).toSec());
-
-  // if (mp_.show_occ_time_)
-  //   ROS_WARN("Fusion: cur t = %lf, avg t = %lf, max t = %lf", (t2 - t1).toSec(),
-  //            md_.fuse_time_ / md_.update_num_, md_.max_fuse_time_);
-
-  md_.occ_need_update_ = false;
   md_.local_updated_ = false;
 }
 
@@ -723,7 +608,6 @@ void GridMap::depthPoseCallback(const sensor_msgs::ImageConstPtr &img,
     md_.occ_need_update_ = false;
   }
 
-  md_.flag_use_depth_fusion = true;
 }
 
 void GridMap::odomCallback(const nav_msgs::OdometryConstPtr &odom)
@@ -975,7 +859,7 @@ void GridMap::depthOdomCallback(const sensor_msgs::ImageConstPtr &img,
                                                  odom->pose.pose.orientation.y,
                                                  odom->pose.pose.orientation.z);
   Eigen::Matrix3d body_r_m = body_q.toRotationMatrix();
-  Eigen::Matrix4d body2world;
+  Eigen::Matrix4d body2world = Eigen::Matrix4d::Identity();
   body2world.block<3, 3>(0, 0) = body_r_m;
   body2world(0, 3) = odom->pose.pose.position.x;
   body2world(1, 3) = odom->pose.pose.position.y;
@@ -998,5 +882,4 @@ void GridMap::depthOdomCallback(const sensor_msgs::ImageConstPtr &img,
   cv_ptr->image.copyTo(md_.depth_image_);
 
   md_.occ_need_update_ = true;
-  md_.flag_use_depth_fusion = true;
 }

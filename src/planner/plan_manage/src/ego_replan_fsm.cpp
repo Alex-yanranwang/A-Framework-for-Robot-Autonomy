@@ -10,6 +10,8 @@ namespace ego_planner
     exec_state_ = FSM_EXEC_STATE::INIT;
     have_target_ = false;
     have_odom_ = false;
+    flag_escape_emergency_ = false;
+    have_new_target_ = false;
     have_recv_pre_agent_ = false;
 
     /*  fsm param  */
@@ -25,6 +27,12 @@ namespace ego_planner
     have_trigger_ = !flag_realworld_experiment_;
 
     nh.param("fsm/waypoint_num", waypoint_num_, -1);
+    if (waypoint_num_ > static_cast<int>(sizeof(waypoints_) / sizeof(waypoints_[0])))
+    {
+      ROS_FATAL("Too many waypoints: %d", waypoint_num_);
+      ros::shutdown();
+      return;
+    }
     for (int i = 0; i < waypoint_num_; i++)
     {
       nh.param("fsm/waypoint" + to_string(i) + "_x", waypoints_[i][0], -1.0);
@@ -77,13 +85,15 @@ namespace ego_planner
 
       ROS_WARN("Waiting for trigger from [n3ctrl] from RC");
 
-      while (ros::ok() && (!have_odom_ || !have_trigger_))
+      while (ros::ok() && (!have_odom_ || !have_trigger_ || exec_state_ != WAIT_TARGET ||
+             (flag_realworld_experiment_ && !planner_manager_->grid_map_->hasDepthObservation())))
       {
         ros::spinOnce();
         ros::Duration(0.001).sleep();
       }
 
-      readGivenWps();
+      if (ros::ok())
+        readGivenWps();
     }
     else
       cout << "Wrong target_type_ value! target_type_=" << target_type_ << endl;
@@ -157,8 +167,14 @@ namespace ego_planner
 
   void EGOReplanFSM::planNextWaypoint(const Eigen::Vector3d next_wp)
   {
-    bool success = false;
-    success = planner_manager_->planGlobalTraj(odom_pos_, odom_vel_, Eigen::Vector3d::Zero(), next_wp, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
+    const auto &map = planner_manager_->grid_map_;
+    if (!have_odom_ || exec_state_ == INIT || exec_state_ == EMERGENCY_STOP ||
+        map->getOdomDepthTimeout() || (flag_realworld_experiment_ && !map->hasDepthObservation()))
+    {
+      ROS_WARN("Goal rejected: check odometry, depth and emergency state");
+      return;
+    }
+    bool success = planner_manager_->planGlobalTraj(odom_pos_, odom_vel_, Eigen::Vector3d::Zero(), next_wp, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
 
     // visualization_->displayGoalPoint(next_wp, Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, 0);
 
@@ -182,15 +198,8 @@ namespace ego_planner
       /*** FSM ***/
       if (exec_state_ == WAIT_TARGET)
         changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
-      else
-      {
-        while (exec_state_ != EXEC_TRAJ)
-        {
-          ros::spinOnce();
-          ros::Duration(0.001).sleep();
-        }
+      else if (exec_state_ == EXEC_TRAJ)
         changeFSMExecState(REPLAN_TRAJ, "TRIG");
-      }
 
       // visualization_->displayGoalPoint(end_pt_, Eigen::Vector4d(1, 0, 0, 1), 0.3, 0);
       visualization_->displayGlobalPathList(gloabl_traj, 0.1, 0);
@@ -688,7 +697,12 @@ namespace ego_planner
     {
       ROS_ERROR("Depth Lost! EMERGENCY_STOP");
       enable_fail_safe_ = false;
-      changeFSMExecState(EMERGENCY_STOP, "SAFETY");
+      if (exec_state_ != EMERGENCY_STOP)
+      {
+        flag_escape_emergency_ = true;
+        changeFSMExecState(EMERGENCY_STOP, "SAFETY");
+      }
+      return;
     }
 
     /* ---------- check trajectory ---------- */

@@ -95,13 +95,13 @@ struct MappingData {
 
   // camera position and pose data
 
-  Eigen::Vector3d camera_pos_, last_camera_pos_;
-  Eigen::Matrix3d camera_r_m_, last_camera_r_m_;
+  Eigen::Vector3d camera_pos_;
+  Eigen::Matrix3d camera_r_m_;
   Eigen::Matrix4d cam2body_;
 
   // depth image data
 
-  cv::Mat depth_image_, last_depth_image_;
+  cv::Mat depth_image_;
   int image_cnt_;
 
   // flags of map state
@@ -113,12 +113,10 @@ struct MappingData {
   // odom_depth_timeout_
   ros::Time last_occ_update_time_;
   bool flag_depth_odom_timeout_;
-  bool flag_use_depth_fusion;
 
   // depth image projected point cloud
 
   vector<Eigen::Vector3d> proj_points_;
-  int proj_points_cnt;
 
   // flag buffers for speeding up raycasting
 

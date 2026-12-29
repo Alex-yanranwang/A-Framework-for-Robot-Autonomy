@@ -7,4 +7,7 @@ if [[ -z "${ROS_DISTRO:-}" ]] || ! command -v catkin_make >/dev/null; then
     exit 1
 fi
 packages="cmake_utils;quadrotor_msgs;pose_utils;traj_utils;plan_env;path_searching;bspline_opt;ego_planner;map_generator;poscmd_2_odom;odom_visualization;local_sensing_node"
+if [[ "$WITH_PX4CTRL" == 1 ]]; then
+    packages+=";uav_utils;px4ctrl"
+fi
 catkin_make -j"${JOBS:-2}" -DCATKIN_WHITELIST_PACKAGES="$packages" -DCMAKE_BUILD_TYPE=Release "$@"

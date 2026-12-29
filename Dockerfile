@@ -9,6 +9,7 @@ COPY src/uav_simulator src/uav_simulator
 COPY src/utils src/utils
 COPY src/realflight_modules/px4ctrl src/realflight_modules/px4ctrl
 COPY shfiles/build_sim.sh shfiles/
+RUN source /opt/ros/noetic/setup.bash && WITH_PX4CTRL=1 bash shfiles/build_sim.sh
 COPY tests tests
-RUN source /opt/ros/noetic/setup.bash && bash shfiles/build_sim.sh
+RUN source devel/setup.bash && bash tests/check_inputs.sh
 CMD ["bash", "-c", "source devel/setup.bash && python3 tests/smoke_sim.py"]

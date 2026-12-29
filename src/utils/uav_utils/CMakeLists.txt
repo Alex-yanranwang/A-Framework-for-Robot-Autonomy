@@ -28,11 +28,8 @@ find_package(catkin REQUIRED COMPONENTS
 )
 
 
-find_package(Eigen REQUIRED) # try to find manually installed eigen (Usually in /usr/local with provided FindEigen3.cmake)
+find_package(Eigen3 REQUIRED)
 
-###################################
-## catkin specific configuration ##
-###################################
 catkin_package(
   INCLUDE_DIRS include
   # LIBRARIES uav_utils
@@ -47,7 +44,7 @@ catkin_package(
 
 include_directories(
   include
-  ${EIGEN_INCLUDE_DIRS}
+  ${EIGEN3_INCLUDE_DIRS}
   ${catkin_INCLUDE_DIRS}
 )
 

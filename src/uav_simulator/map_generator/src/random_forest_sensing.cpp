@@ -22,9 +22,7 @@ pcl::KdTreeFLANN<pcl::PointXYZ> kdtreeLocalMap;
 vector<int> pointIdxRadiusSearch;
 vector<float> pointRadiusSquaredDistance;
 
-random_device rd;
-// default_random_engine eng(4);
-default_random_engine eng(rd()); 
+default_random_engine eng;
 uniform_real_distribution<double> rand_x;
 uniform_real_distribution<double> rand_y;
 uniform_real_distribution<double> rand_w;
@@ -418,9 +416,17 @@ int main(int argc, char** argv) {
 
   ros::Duration(0.5).sleep();
 
-  unsigned int seed = rd();
-  // unsigned int seed = 2433201515;
-  cout << "seed=" << seed << endl;
+  if (!(radius_l_ >= 0.0 && radius_l_ <= radius_h_ && radius_l_ <= 1.2 &&
+        _w_l <= _w_h && _h_l <= _h_h && z_l_ <= z_h_ && theta_ >= 0.0 &&
+        _x_size > 0 && _y_size > 0 && _resolution > 0))
+  {
+    ROS_FATAL("Invalid obstacle bounds, map size or resolution");
+    return 1;
+  }
+  int requested_seed;
+  n.param("ObstacleShape/seed", requested_seed, -1);
+  const unsigned int seed = requested_seed < 0 ? std::random_device{}() : static_cast<unsigned int>(requested_seed);
+  ROS_INFO("Map seed: %u", seed);
   eng.seed(seed);
 
   // RandomMapGenerate();

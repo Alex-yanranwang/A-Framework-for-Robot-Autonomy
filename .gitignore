@@ -1,0 +1,15 @@
+# Generated catkin workspace and local build products
+/build*/
+/devel*/
+/install*/
+/logs/
+/.catkin_tools/
+/.catkin_workspace
+/src/CMakeLists.txt
+**/build/
+**/devel/
+__pycache__/
+*.py[cod]
+*.bag
+*.bag.active
+.DS_Store

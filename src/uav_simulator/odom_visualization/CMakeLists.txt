@@ -211,3 +211,5 @@ target_link_libraries(odom_visualization
 # if(TARGET ${PROJECT_NAME}-test)
 #   target_link_libraries(${PROJECT_NAME}-test ${PROJECT_NAME})
 # endif()
+
+add_dependencies(odom_visualization ${catkin_EXPORTED_TARGETS})

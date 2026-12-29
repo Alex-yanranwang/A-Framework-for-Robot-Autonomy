@@ -26,3 +26,5 @@ include_directories(
 add_executable (poscmd_2_odom src/poscmd_2_odom.cpp )
 target_link_libraries(poscmd_2_odom
   ${catkin_LIBRARIES})
+
+add_dependencies(poscmd_2_odom ${catkin_EXPORTED_TARGETS})
